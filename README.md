@@ -809,6 +809,41 @@ Apps Script に `gas/Payroll.gs` を `Payroll` という名前のスクリプト
 2. お名前を送り、届いたボタンからフォームを送信して、シート「スタッフ登録」に1行追加されることを確認する
 3. その行のステータスを「採用」に変えると、書類提出のボタンが届くことを確認する
 
+## Apps Script への反映を自動にする（GitHub Actions ＋ clasp）
+
+最初に1回だけ準備すると、**`gas/` のファイルが GitHub に push されるたびに、自動で次のことを行います**（`.github/workflows/deploy-gas.yml`）。
+
+1. テスト（`npm test`）を実行する。失敗したら反映しない
+2. `gas/` の全ファイルを Apps Script に送る（Google の公式ツール clasp を使います。貼り付けは不要になります）
+3. ウェブアプリを新しい版でデプロイし直す（URL は変わりません）
+4. 1分以内に、1分ごとの自動処理が新しい版に気づいて **`setup` を1回だけ自動で実行**する（列の追加・並べ替えなど。手で `setup` しなくてよい）
+
+結果は GitHub の「Actions」タブ →「Apps Script に反映」で確認できます（緑のチェックなら反映済み）。手で動かすときは、同じ画面の「Run workflow」を押します。
+
+### 準備（最初に1回だけ）
+
+1. **Apps Script API をオンにする**：https://script.google.com/home/usersettings を開き、「Google Apps Script API」をオンにする（スクリプトを使っている Google アカウントで）
+2. **スクリプト ID を調べる**：Apps Script エディタの左の「プロジェクトの設定」（歯車）→「スクリプト ID」をコピー
+3. **デプロイ ID を調べる**：Apps Script エディタの右上「デプロイ」→「デプロイを管理」→ 使っているウェブアプリの「デプロイ ID」（`AKfy` で始まる長い文字）をコピー
+4. **clasp でログインする**（パソコンで1回だけ。Node.js が必要です。https://nodejs.org/ から LTS 版を入れてください）
+   - ターミナル（Windows は「コマンド プロンプト」）で `npx @google/clasp@2.4.2 login` を実行し、開いたブラウザで、スクリプトを使っている Google アカウントを選んで許可する
+   - ホームフォルダに `.clasprc.json` ができる（Windows は `C:\Users\（ユーザー名）\.clasprc.json`、Mac は `~/.clasprc.json`）。メモ帳などで開いて中身を全部コピーする
+   - **この中身は Google アカウントのログイン情報です。** 人に見せたり、チャットに貼ったりしないでください
+5. **GitHub に登録する**：リポジトリの「Settings」→「Secrets and variables」→「Actions」
+   - 「Secrets」タブ →「New repository secret」：名前 `CLASPRC_JSON`、値は 4. でコピーした中身
+   - 「Variables」タブ →「New repository variable」で3つ：
+     - `GAS_SCRIPT_ID`：2. のスクリプト ID
+     - `GAS_DEPLOYMENT_ID`：3. のデプロイ ID（空にすると、ファイルは送るがデプロイはしない）
+     - `GAS_DEPLOY_BRANCH`：反映するブランチの名前（今は `claude/gracious-bardeen-yjylh7`）
+6. 「Actions」タブ →「Apps Script に反映」→「Run workflow」（ブランチは 5. と同じもの）で試す
+
+### 注意
+
+- Apps Script のプロジェクトは `gas/` の内容で**まるごと置き換わります**。Apps Script で直接書き換えた内容や、`gas/` にないファイル（最初からある「コード.gs」など）は消えます。直すときは GitHub 側で直してください
+- `GAS_DEPLOY_BRANCH` 以外のブランチに push しても反映しません
+- Google のパスワードを変えた・ログインを取り消したなどで反映が失敗するようになったら、4. と 5. の `CLASPRC_JSON` をやり直してください
+- 自動の `setup` がうまくいかなかったときは、シート「エラーログ」に残ります（1時間後にやり直します。手で `setup` を実行しても直ります）
+
 ## 運用時の注意
 
 - **シートとドライブのフォルダは、必要な担当者以外に共有しないでください。** 特に「労務情報」シートと提出書類のフォルダには、口座情報や身分証の画像が入ります。共有する場合は「スタッフ登録」シートだけを別のスプレッドシートに `IMPORTRANGE` で取り込むなどしてください。

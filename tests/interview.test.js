@@ -246,6 +246,7 @@ test('1分ごとの自動処理で、カレンダーに登録・移動・削除�
     pushMessage_ = function () { return {}; };
     logError_ = function (kind, id, err) { __errors.push(kind + ' ' + err.message); };
     runJobScheduler_ = function () {};
+    setupIfUpdated_ = function () {};
     sendChatReminders_ = function () { return 0; };
   `, c);
 
@@ -419,6 +420,7 @@ test('1分ごとの自動処理で、カレンダーの予定に Google Meet を
     now_ = function () { return 'now'; };
     logError_ = function (kind, id, err) { __errors.push(kind + ' ' + err.message); };
     runJobScheduler_ = function () {};
+    setupIfUpdated_ = function () {};
     sendChatReminders_ = function () { return 0; };
   `, c);
 
@@ -578,4 +580,29 @@ test('面接不参加：すぐに「面接を実施できなかったため不�
   assert.match(text, /別の日程での面接をご希望の場合は、このトークにメッセージをお送りください/);
   // 面接の時刻の案内やリマインドはもう送らない
   assert.deepStrictEqual(Array.from(ctx.scheduledActions_(Object.assign({}, r, { rejectNotifiedAt: 'x' }), new Date(2026, 10, 20, 14, 0), 'meet')), []);
+});
+
+test('新しい版になったら、1分ごとの自動処理で setup を1回だけ実行する', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Code.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const props = {};
+  let runs = 0;
+  c.__props = props;
+  c.__count = () => { runs++; };
+  vm.runInContext(`
+    PropertiesService = { getScriptProperties: function () { return {
+      getProperty: function (k) { return __props[k] || null; }, setProperty: function (k, v) { __props[k] = v; } }; } };
+    CacheService = { getScriptCache: function () { return { get: function () { return null; }, put: function () {} }; } };
+    LockService = { getScriptLock: function () { return { tryLock: function () { return true; }, releaseLock: function () {} }; } };
+    setup = function () { __count(); PropertiesService.getScriptProperties().setProperty('SETUP_VERSION', APP_VERSION); };
+  `, c);
+  c.setupIfUpdated_();
+  c.setupIfUpdated_();
+  assert.strictEqual(runs, 1);
+  assert.strictEqual(props.SETUP_VERSION, c.APP_VERSION);
+  props.SETUP_VERSION = '2026-01-01.1'; // 古い版で setup した → もう一度
+  c.setupIfUpdated_();
+  assert.strictEqual(runs, 2);
 });

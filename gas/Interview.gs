@@ -491,6 +491,7 @@ function sendRejectionsNow() {
  * シフトが提出されていれば、その月のシフト集計を作り直す（Shift.gs）。
  */
 function runScheduler() {
+  setupIfUpdated_(); // 新しい版になっていたら setup を1回だけ実行する（Code.gs）
   var sh = sheet_(REG_SHEET);
   if (sh.getLastRow() < 2) {
     runJobSchedulerSafe_(new Date());

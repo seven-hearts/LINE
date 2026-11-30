@@ -1,0 +1,65 @@
+# gas/ のファイルを Apps Script にまとめて反映し、ウェブアプリのデプロイも新しい版にする。
+# 手順（最初の準備）は README の「Apps Script への反映を自動にする」を見てください。
+#
+# - GAS_DEPLOY_BRANCH（リポジトリの変数）に書いたブランチに gas/ の変更が push されると自動で動く
+# - 「Actions」タブ →「Apps Script に反映」→「Run workflow」でも動かせる
+# - テスト（npm test）が通ったときだけ反映する
+name: Apps Script に反映
+
+on:
+  push:
+    paths:
+      - 'gas/**'
+      - '.github/workflows/deploy-gas.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 続けて push したときは、順番に1つずつ反映する
+concurrency:
+  group: deploy-gas
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # push のときは、GAS_DEPLOY_BRANCH のブランチだけ反映する（ほかのブランチの作業中の変更は反映しない）
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == vars.GAS_DEPLOY_BRANCH
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: テスト
+        run: node --test tests/*.test.js
+
+      - name: 設定を確認する
+        env:
+          SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID }}
+          CLASPRC: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          if [ -z "$SCRIPT_ID" ]; then echo "::error::リポジトリの変数 GAS_SCRIPT_ID（Apps Script のスクリプト ID）がありません"; exit 1; fi
+          if [ -z "$CLASPRC" ]; then echo "::error::リポジトリのシークレット CLASPRC_JSON（clasp のログイン情報）がありません"; exit 1; fi
+
+      - name: Apps Script にファイルを送る
+        env:
+          SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID }}
+          CLASPRC: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          printf '%s' "$CLASPRC" > ~/.clasprc.json
+          printf '{"scriptId":"%s","rootDir":"gas"}' "$SCRIPT_ID" > .clasp.json
+          npx --yes @google/clasp@2.4.2 push --force
+
+      - name: ウェブアプリを新しい版でデプロイする
+        if: vars.GAS_DEPLOYMENT_ID != ''
+        env:
+          DEPLOYMENT_ID: ${{ vars.GAS_DEPLOYMENT_ID }}
+        run: |
+          npx --yes @google/clasp@2.4.2 deploy --deploymentId "$DEPLOYMENT_ID" --description "GitHub ${GITHUB_SHA::7}"
+
+      - name: ログイン情報を消す
+        if: always()
+        run: rm -f ~/.clasprc.json .clasp.json

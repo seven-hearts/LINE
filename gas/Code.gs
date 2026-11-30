@@ -100,7 +100,7 @@ function doPost(e) {
  * コードの版。コードを変えるたびに更新する。
  * checkSettings がウェブアプリ（デプロイ済み）の版と比べて、デプロイし忘れを見つける。
  */
-var APP_VERSION = '2026-11-26.1';
+var APP_VERSION = '2026-11-30.1';
 
 function doGet() {
   return json_({ ok: true, service: 'sevenhearts-staff-registration', version: APP_VERSION });
@@ -204,8 +204,35 @@ function setup() {
     try { workCalendar_(); } catch (err) { console.warn(err.message); }
   }
 
+  // この版で setup を実行したことを残す（1分ごとの自動処理が、同じ版でもう一度 setup しないように）
+  props.setProperty('SETUP_VERSION', APP_VERSION);
   console.log('セットアップ完了');
   console.log('Webhook URL: <ウェブアプリのURL>?token=' + props.getProperty('WEBHOOK_TOKEN'));
+}
+
+/**
+ * 1分ごとの自動処理から：コードが新しい版になっていたら、setup を1回だけ自動で実行する
+ * （列の追加・並べ替え・書式など。GitHub から自動で反映したときも、手で setup しなくてよいように）。
+ * うまくいかなかったときはシート「エラーログ」に残し、1時間後にやり直す
+ */
+function setupIfUpdated_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('SETUP_VERSION') === APP_VERSION) return;
+  var cache = CacheService.getScriptCache();
+  if (cache.get('setup:failed:' + APP_VERSION)) return;
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return;
+  try {
+    if (props.getProperty('SETUP_VERSION') === APP_VERSION) return;
+    setup();
+    console.log('新しい版（' + APP_VERSION + '）になったので setup を実行しました');
+  } catch (err) {
+    cache.put('setup:failed:' + APP_VERSION, '1', 3600);
+    console.error('auto setup failed', err && err.stack || err);
+    logError_('新しい版の setup（1時間後にやり直します。手で setup を実行しても直ります）', '', err);
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /**
