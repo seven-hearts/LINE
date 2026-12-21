@@ -39,27 +39,47 @@ function monthEnd_(ym, months) {
   return d.getFullYear() + '-' + pad2_(d.getMonth() + 1) + '-' + pad2_(d.getDate());
 }
 
-/** 時給で請求する時間：開始〜終了（休憩時間を含む）。備考に「○時間保証」があれば、それより短くしない */
-function invoiceHours_(row, start, end) {
+/**
+ * 時給で請求する時間：開始〜終了 − 休憩（breakH。休憩は請求しない）。その他備考に「○時間保証」があれば、それより短くしない。
+ * breakH を省くと、「案件一覧」の休憩時間（空なら0）を引く
+ */
+function invoiceHours_(row, start, end, breakH) {
   var h = spanHours_(start === undefined ? row.start : start, end === undefined ? row.end : end);
   if (h === null) return null;
+  if (breakH === undefined) breakH = isNum_(toNum_(row.breakHours)) ? toNum_(row.breakHours) : 0;
+  if (breakH === null) return null; // 休憩時間が読めない
+  h = round2_(Math.max(0, h - breakH));
   var m = /(\d+(?:\.\d+)?)\s*時間保証/.exec(str_(row.notes));
   return m ? Math.max(h, +m[1]) : h;
 }
 
 /**
- * 実際に働いた人ごとの請求時間。勤務開始・終了時間が入っていない人は予定の時間で計算する。
- * @param {Array} workers [{ name, actualStart, actualEnd }]（確定・欠勤以外）
+ * 1人分の請求時間（「出勤者リスト」の行 w と「案件一覧」の行 row から）。
+ * 時間：請求開始・終了時間 → なければ勤務開始・終了時間 → なければ予定の時間。
+ * 休憩（請求しない）：「出勤者リスト」の休憩時間 → 空なら「案件一覧」の休憩時間
+ * @return {{start: string, end: string, breakHours: number, source: string, hours: (number|null)}} source は bill / actual / planned
+ */
+function billSpan_(w, row) {
+  var billed = spanHours_(w.billStart, w.billEnd) !== null;
+  var actual = spanHours_(w.actualStart, w.actualEnd) !== null;
+  var s = billed ? w.billStart : actual ? w.actualStart : (str_(w.start) || row.start);
+  var e = billed ? w.billEnd : actual ? w.actualEnd : (str_(w.end) || row.end);
+  var brk = str_(w.actualBreak) !== '' ? breakHours_(w.actualBreak) : (isNum_(toNum_(row.breakHours)) ? toNum_(row.breakHours) : 0);
+  return { start: s, end: e, breakHours: brk, source: billed ? 'bill' : actual ? 'actual' : 'planned', hours: invoiceHours_(row, s, e, brk) };
+}
+
+/**
+ * 実際に働いた人ごとの請求時間（billSpan_）。請求開始・終了時間も勤務開始・終了時間も入っていない人は予定の時間で計算する。
+ * @param {Array} workers [{ name, billStart, billEnd, actualStart, actualEnd, actualBreak }]（確定・欠勤以外）
  * @return {{hours: Array<number>, planned: Array<string>, times: Array<string>}}
  */
 function workerHours_(row, workers) {
   var res = { hours: [], planned: [], times: [] };
   workers.forEach(function (w) {
-    var actual = spanHours_(w.actualStart, w.actualEnd) !== null;
-    var s = actual ? w.actualStart : row.start, e = actual ? w.actualEnd : row.end;
-    if (!actual) res.planned.push(w.name || '（名前なし）');
-    res.hours.push(invoiceHours_(row, s, e));
-    res.times.push(normalizeTime_(s) + '〜' + normalizeTime_(e));
+    var b = billSpan_(w, row);
+    if (b.source === 'planned') res.planned.push(w.name || '（名前なし）');
+    res.hours.push(b.hours);
+    res.times.push(normalizeTime_(b.start) + '〜' + normalizeTime_(b.end));
   });
   return res;
 }
@@ -339,7 +359,10 @@ function invoiceSource_() {
     if ((a.status !== APPLY_STATUS.CONFIRMED && !cancelFee) || !a.slotId) return;
     if (!workers[a.slotId]) workers[a.slotId] = [];
     if (absent && manual === null) return;
-    workers[a.slotId].push({ name: a.name, actualStart: a.actualStart, actualEnd: a.actualEnd, billManual: manual, absent: absent });
+    workers[a.slotId].push({
+      name: a.name, billStart: a.billStart, billEnd: a.billEnd, actualStart: a.actualStart, actualEnd: a.actualEnd,
+      actualBreak: a.actualBreak, start: a.start, end: a.end, billManual: manual, absent: absent
+    });
   });
   return { rows: rows, workers: workers };
 }

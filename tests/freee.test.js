@@ -13,11 +13,11 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
 
 const row = (o) => Object.assign({
   client: '株式会社テスト', title: '展示会運営', role: 'ST', date: '2026/10/08', start: '08:30', end: '17:30',
-  breakHours: 1, unit: '時給', unitPrice: 1600, headcount: 3, transport: 660, meal: '', notes: '',
+  breakHours: '', unit: '時給', unitPrice: 1600, headcount: 3, transport: 660, meal: '', notes: '',
   invoice: '未', salesMonth: '2026/10', slotId: 'A-1', freeeInvoice: '', _row: 2
 }, o);
 
-test('時給：単価 × 時間（休憩を含む）× 人数、交通費は別の行', () => {
+test('時給：単価 × 時間 × 人数、交通費は別の行', () => {
   const [inv] = plain(ctx.buildInvoices_([row()], '2026/10', {}));
   assert.deepStrictEqual(inv.problems, []);
   assert.strictEqual(inv.lines.length, 2);
@@ -90,7 +90,7 @@ test('入金予定月（取り込み時）も取引先ごとの支払期日に�
   assert.strictEqual(ctx.paymentMonthsFor_('株式会社switch', 3), 1);
 });
 
-test('出勤者リストの実際の勤務時間（休憩を含む）と人数で請求する', () => {
+test('出勤者リストの実際の勤務時間と人数で請求する', () => {
   const w = (name, actualStart, actualEnd) => ({ name, actualStart, actualEnd });
   // 全員同じ時間
   let [inv] = plain(ctx.buildInvoices_([row()], '2026/10', { 'A-1': [w('山田', '8:30', '18:00'), w('佐藤', '8:30', '18:00')] }));
@@ -185,4 +185,22 @@ test('売上ダッシュボード：取引先ごと・月ごとの売上と延�
   // 前月比（10月 100,000 → 11月 251,000）
   const mom = t.rows.find((r) => r[0] === '前月比');
   assert.ok(Math.abs(mom[1 + i('2026/11')] - 1.51) < 1e-9);
+});
+
+test('請求時間：請求開始〜請求終了 − 休憩（休憩は請求しない）。空なら勤務の時間、それも空なら予定の時間', () => {
+  const r = row({ breakHours: 1 }); // 案件一覧：08:30〜17:30・休憩1時間
+  const b = (w) => plain(ctx.billSpan_(Object.assign({ start: '', end: '', billStart: '', billEnd: '', actualStart: '', actualEnd: '', actualBreak: '' }, w), r));
+  assert.deepStrictEqual(b({}), { start: '08:30', end: '17:30', breakHours: 1, source: 'planned', hours: 8 });             // 予定 − 案件一覧の休憩
+  assert.deepStrictEqual(b({ actualStart: '8:30', actualEnd: '18:00', actualBreak: '0:45' }).hours, 8.75);               // 勤務の時間 − 勤務の休憩
+  const billed = b({ billStart: '9:00', billEnd: '18:00', actualStart: '8:30', actualEnd: '18:30', actualBreak: '1:00' });
+  assert.deepStrictEqual([billed.source, billed.hours], ['bill', 8]);                                                    // 請求開始・終了が優先
+  assert.strictEqual(b({ billStart: '9:00', billEnd: '12:00', actualBreak: '0:00' }).hours, 3);
+  assert.strictEqual(plain(ctx.billSpan_({ billStart: '9:00', billEnd: '12:00', actualBreak: '' }, row({ breakHours: 1, notes: '5時間保証' }))).hours, 5); // 保証時間
+  // 請求書も同じ請求時間で作る
+  const [inv] = plain(ctx.buildInvoices_([r], '2026/10', { 'A-1': [{ name: '山田', billStart: '9:00', billEnd: '18:00', actualBreak: '1:00' }] }));
+  assert.strictEqual(inv.lines[0].description, '10/8(木) 展示会運営 09:00〜18:00（8時間×1名）');
+  assert.strictEqual(inv.lines[0].quantity, 8);
+  // 確定した人がいない枠も、案件一覧の休憩を引く（08:30〜17:30 − 1時間 = 8時間 × 3名）
+  const [noWorkers] = plain(ctx.buildInvoices_([r], '2026/10', {}));
+  assert.strictEqual(noWorkers.lines[0].quantity, 24);
 });

@@ -57,8 +57,8 @@ function setupJobSheets_(ss) {
   ['交通費（往復）', '単価', '基本給', '時間外割増', '深夜割増', '給与額', '手当', '所得税（丙欄）', '振込総額',
     '請求単価', '請求額（自動）', '請求額（手入力）', '交通費・食費（請求）', '請求合計'].forEach(function (l) { tcol(l).setNumberFormat('¥#,##0'); });
   ['実働時間', '時間外（時間）', '深夜（時間）', '請求時間'].forEach(function (l) { tcol(l).setNumberFormat('0.##'); });
-  // 休憩時間は書式なしテキスト（「1:00」と入れても時刻に変わらないように）。時刻に変わってしまった値は文字に戻す
-  tcol('休憩時間').setNumberFormat('@');
+  // 休憩時間・請求開始時間・請求終了時間は書式なしテキスト（「1:00」「9:00」と入れても時刻に変わらないように）。時刻に変わってしまった休憩は文字に戻す
+  ['休憩時間', '請求開始時間', '請求終了時間'].forEach(function (l) { tcol(l).setNumberFormat('@'); });
   fixBreakCells_(attend, th);
   tcol('給与形態').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(UNITS, true).build());
   grayOutCancelledAttend_(attend, th['状態'] + 1);
@@ -834,7 +834,7 @@ var PREMIUM_COLOR = '#fff59d';
 var PREMIUM_CELL_LABELS = ['勤務開始時間', '勤務終了時間', '実働時間'];
 
 /** 時間を入れる列。セルが時刻の書式だと、Apps Script では日本時間で約19分ずれて読めてしまうため、表示されている文字で読む */
-var PAY_TIME_LABELS = ['勤務開始時間', '勤務終了時間', '休憩時間'];
+var PAY_TIME_LABELS = ['勤務開始時間', '勤務終了時間', '休憩時間', '請求開始時間', '請求終了時間'];
 
 /** values の勤務開始時間・勤務終了時間・休憩時間を、シートに表示されている文字（「9:00」など）に置き換える */
 function withDisplayTimes_(sh, header, firstRow, values) {

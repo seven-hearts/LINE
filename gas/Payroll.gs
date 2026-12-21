@@ -60,8 +60,8 @@ function heiTax_(amount) {
 
 /**
  * 「出勤者リスト」の1行の請求（1人分。税抜）。slot は「案件一覧」の行（なければ空）。
- * 請求単価・単位は「案件一覧」から。時給は 請求単価 × 請求時間（勤務開始〜終了。休憩を含む。未入力なら予定の時間。
- * 「○時間保証」があればそれ以上）、日給は 請求単価。欠勤は0円。交通費・食費は「案件一覧」の1人分（欠勤は0円）。
+ * 請求単価・単位は「案件一覧」から。時給は 請求単価 × 請求時間（billSpan_：請求開始〜終了 − 休憩。請求開始・終了が空なら
+ * 勤務開始〜終了、それも空なら予定の時間。「○時間保証」があればそれ以上）、日給は 請求単価。欠勤は0円。交通費・食費は「案件一覧」の1人分（欠勤は0円）。
  * 請求合計 =（請求額（手入力）があればその金額、なければ請求額（自動））＋ 交通費・食費。取消の行は空
  */
 function rowBillFields_(app, slot) {
@@ -74,8 +74,7 @@ function rowBillFields_(app, slot) {
   f.billRate = rate === null ? '' : rate;
   if (absent) f.billAuto = 0;
   else if (rate !== null && slot.unit === '時給') {
-    var actual = spanHours_(app.actualStart, app.actualEnd) !== null;
-    var hours = invoiceHours_(slot, actual ? app.actualStart : (app.start || slot.start), actual ? app.actualEnd : (app.end || slot.end));
+    var hours = billSpan_(app, slot).hours;
     if (hours !== null) { f.billHours = hours; f.billAuto = Math.round(rate * hours); }
   } else if (rate !== null && slot.unit === '日給') f.billAuto = rate;
   f.billExtras = absent ? 0 : (toNum_(slot.transport) || 0) + (toNum_(slot.meal) || 0);
