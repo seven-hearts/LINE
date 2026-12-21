@@ -39,33 +39,25 @@ function monthEnd_(ym, months) {
   return d.getFullYear() + '-' + pad2_(d.getMonth() + 1) + '-' + pad2_(d.getDate());
 }
 
-/**
- * 時給で請求する時間：開始〜終了 − 休憩（breakH。休憩は請求しない）。その他備考に「○時間保証」があれば、それより短くしない。
- * breakH を省くと、「案件一覧」の休憩時間（空なら0）を引く
- */
-function invoiceHours_(row, start, end, breakH) {
+/** 時給で請求する時間：開始〜終了（休憩時間を含む）。その他備考に「○時間保証」があれば、それより短くしない */
+function invoiceHours_(row, start, end) {
   var h = spanHours_(start === undefined ? row.start : start, end === undefined ? row.end : end);
   if (h === null) return null;
-  if (breakH === undefined) breakH = isNum_(toNum_(row.breakHours)) ? toNum_(row.breakHours) : 0;
-  if (breakH === null) return null; // 休憩時間が読めない
-  h = round2_(Math.max(0, h - breakH));
   var m = /(\d+(?:\.\d+)?)\s*時間保証/.exec(str_(row.notes));
   return m ? Math.max(h, +m[1]) : h;
 }
 
 /**
- * 1人分の請求時間（「出勤者リスト」の行 w と「案件一覧」の行 row から）。
- * 時間：請求開始・終了時間 → なければ勤務開始・終了時間 → なければ予定の時間。
- * 休憩（請求しない）：「出勤者リスト」の休憩時間 → 空なら「案件一覧」の休憩時間
- * @return {{start: string, end: string, breakHours: number, source: string, hours: (number|null)}} source は bill / actual / planned
+ * 1人分の請求時間（「出勤者リスト」の行 w と「案件一覧」の行 row から）。休憩時間は引かない（開始〜終了をそのまま請求する）。
+ * 時間：請求開始・終了時間 → なければ勤務開始・終了時間 → なければ予定の時間
+ * @return {{start: string, end: string, source: string, hours: (number|null)}} source は bill / actual / planned
  */
 function billSpan_(w, row) {
   var billed = spanHours_(w.billStart, w.billEnd) !== null;
   var actual = spanHours_(w.actualStart, w.actualEnd) !== null;
   var s = billed ? w.billStart : actual ? w.actualStart : (str_(w.start) || row.start);
   var e = billed ? w.billEnd : actual ? w.actualEnd : (str_(w.end) || row.end);
-  var brk = str_(w.actualBreak) !== '' ? breakHours_(w.actualBreak) : (isNum_(toNum_(row.breakHours)) ? toNum_(row.breakHours) : 0);
-  return { start: s, end: e, breakHours: brk, source: billed ? 'bill' : actual ? 'actual' : 'planned', hours: invoiceHours_(row, s, e, brk) };
+  return { start: s, end: e, source: billed ? 'bill' : actual ? 'actual' : 'planned', hours: invoiceHours_(row, s, e) };
 }
 
 /**

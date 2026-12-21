@@ -187,20 +187,19 @@ test('売上ダッシュボード：取引先ごと・月ごとの売上と延�
   assert.ok(Math.abs(mom[1 + i('2026/11')] - 1.51) < 1e-9);
 });
 
-test('請求時間：請求開始〜請求終了 − 休憩（休憩は請求しない）。空なら勤務の時間、それも空なら予定の時間', () => {
+test('請求時間：請求開始〜請求終了（休憩は引かない）。空なら勤務の時間、それも空なら予定の時間', () => {
   const r = row({ breakHours: 1 }); // 案件一覧：08:30〜17:30・休憩1時間
   const b = (w) => plain(ctx.billSpan_(Object.assign({ start: '', end: '', billStart: '', billEnd: '', actualStart: '', actualEnd: '', actualBreak: '' }, w), r));
-  assert.deepStrictEqual(b({}), { start: '08:30', end: '17:30', breakHours: 1, source: 'planned', hours: 8 });             // 予定 − 案件一覧の休憩
-  assert.deepStrictEqual(b({ actualStart: '8:30', actualEnd: '18:00', actualBreak: '0:45' }).hours, 8.75);               // 勤務の時間 − 勤務の休憩
+  assert.deepStrictEqual(b({}), { start: '08:30', end: '17:30', source: 'planned', hours: 9 });                           // 予定の時間（休憩を含む）
+  assert.strictEqual(b({ actualStart: '8:30', actualEnd: '18:00', actualBreak: '0:45' }).hours, 9.5);                      // 勤務の時間（休憩は引かない）
   const billed = b({ billStart: '9:00', billEnd: '18:00', actualStart: '8:30', actualEnd: '18:30', actualBreak: '1:00' });
-  assert.deepStrictEqual([billed.source, billed.hours], ['bill', 8]);                                                    // 請求開始・終了が優先
-  assert.strictEqual(b({ billStart: '9:00', billEnd: '12:00', actualBreak: '0:00' }).hours, 3);
-  assert.strictEqual(plain(ctx.billSpan_({ billStart: '9:00', billEnd: '12:00', actualBreak: '' }, row({ breakHours: 1, notes: '5時間保証' }))).hours, 5); // 保証時間
+  assert.deepStrictEqual([billed.source, billed.hours], ['bill', 9]);                                                      // 請求開始・終了が優先
+  assert.strictEqual(plain(ctx.billSpan_({ billStart: '9:00', billEnd: '12:00' }, row({ notes: '5時間保証' }))).hours, 5);  // 保証時間
   // 請求書も同じ請求時間で作る
   const [inv] = plain(ctx.buildInvoices_([r], '2026/10', { 'A-1': [{ name: '山田', billStart: '9:00', billEnd: '18:00', actualBreak: '1:00' }] }));
-  assert.strictEqual(inv.lines[0].description, '10/8(木) 展示会運営 09:00〜18:00（8時間×1名）');
-  assert.strictEqual(inv.lines[0].quantity, 8);
-  // 確定した人がいない枠も、案件一覧の休憩を引く（08:30〜17:30 − 1時間 = 8時間 × 3名）
+  assert.strictEqual(inv.lines[0].description, '10/8(木) 展示会運営 09:00〜18:00（9時間×1名）');
+  assert.strictEqual(inv.lines[0].quantity, 9);
+  // 確定した人がいない枠も、予定の時間のまま（08:30〜17:30 = 9時間 × 3名）
   const [noWorkers] = plain(ctx.buildInvoices_([r], '2026/10', {}));
-  assert.strictEqual(noWorkers.lines[0].quantity, 24);
+  assert.strictEqual(noWorkers.lines[0].quantity, 27);
 });
