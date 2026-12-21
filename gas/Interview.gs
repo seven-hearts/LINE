@@ -69,11 +69,16 @@ function noShowText_(rec) {
     'セブンハーツ 採用担当';
 }
 
-/** 不採用の連絡を送るステータス → 送る種類 */
-var REJECT_ACTIONS = {};
-REJECT_ACTIONS[STATUS.DOC_FAILED] = 'docReject';
-REJECT_ACTIONS[STATUS.REJECTED] = 'interviewReject';
-REJECT_ACTIONS[STATUS.NO_SHOW] = 'noShow';
+/**
+ * 不採用の連絡を送るステータス → 送る種類（なければ ''）。
+ * ファイルを読み込む順番によっては STATUS（Sheet.gs）がまだないため、ファイルの一番外側では STATUS を使わない
+ */
+function rejectAction_(status) {
+  if (status === STATUS.DOC_FAILED) return 'docReject';
+  if (status === STATUS.REJECTED) return 'interviewReject';
+  if (status === STATUS.NO_SHOW) return 'noShow';
+  return '';
+}
 
 function interviewRejectText_(rec) {
   return fullName_(rec) + ' 様\n\n' +
@@ -255,10 +260,10 @@ function rejectDueAt_(changedAt, status) {
  */
 function scheduledActions_(rec, now, method) {
   var actions = [];
-  if (REJECT_ACTIONS[rec.status] && !rec.rejectNotifiedAt) {
+  if (rejectAction_(rec.status) && !rec.rejectNotifiedAt) {
     var changed = parseTimestamp_(rec.statusChangedAt);
     if (changed && now >= rejectDueAt_(changed, rec.status)) {
-      actions.push(REJECT_ACTIONS[rec.status]);
+      actions.push(rejectAction_(rec.status));
     }
   }
   if (rec.status === STATUS.INTERVIEW_FIXED) {
@@ -415,7 +420,7 @@ function pendingNotices_(now) {
   rows.forEach(function (values) {
     var rec = rowToRecord_(REG_SHEET, header, values);
     if (!rec.userId || rec.rejectNotifiedAt) return;
-    if (!REJECT_ACTIONS[rec.status]) return;
+    if (!rejectAction_(rec.status)) return;
     var changed = parseTimestamp_(rec.statusChangedAt);
     var label = fullName_(rec) + '（' + rec.status + '）：';
     if (!changed) {
@@ -472,7 +477,7 @@ function sendRejectionsNow() {
   var header = headerMap_(sh);
   var rows = sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
   var targets = rows.map(function (v) { return rowToRecord_(REG_SHEET, header, v); }).filter(function (rec) {
-    return rec.userId && !rec.rejectNotifiedAt && !!REJECT_ACTIONS[rec.status];
+    return rec.userId && !rec.rejectNotifiedAt && !!rejectAction_(rec.status);
   });
   if (!targets.length) return ui.alert('送信待ちの不採用通知はありません。');
   var answer = ui.alert('不採用通知を今すぐ送る',
@@ -480,7 +485,7 @@ function sendRejectionsNow() {
     ui.ButtonSet.OK_CANCEL);
   if (answer !== ui.Button.OK) return;
   targets.forEach(function (rec) {
-    runAction_(rec, REJECT_ACTIONS[rec.status], '', '');
+    runAction_(rec, rejectAction_(rec.status), '', '');
   });
   ui.alert('送信しました。「不採用通知の送信日時」列で確認できます。');
 }
