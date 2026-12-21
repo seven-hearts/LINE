@@ -446,9 +446,10 @@ function sendInterviewFixedByAdmin_(rec) {
   });
 }
 
-/** 面接の長さ（分）。スクリプト プロパティ INTERVIEW_MINUTES（読めなければ30分） */
+/** 応募者に知らせる面接の時間の長さ（分）：リマインドの「15:00〜15:30」、カレンダーに登録する予定の長さ */
+var APPLICANT_INTERVIEW_MINUTES = 30;
 function interviewMinutesSafe_() {
-  try { return getConfig_().interviewMinutes || 30; } catch (e) { return 30; }
+  return APPLICANT_INTERVIEW_MINUTES;
 }
 
 /** 応募者が自分のカレンダーに面接の予定を入れるリンク（Google カレンダーの予定作成画面） */
@@ -907,7 +908,7 @@ function runAction_(rec, action, callUrl, method) {
       }
       return;
     case 'reminder':
-      if (pushMessage_(rec.userId, reminderMessages_(rec, method, getConfig_().interviewMinutes))) {
+      if (pushMessage_(rec.userId, reminderMessages_(rec, method, interviewMinutesSafe_()))) {
         writeRecord_(REG_SHEET, rec.userId, { reminderSentAt: now_() });
       }
       return;

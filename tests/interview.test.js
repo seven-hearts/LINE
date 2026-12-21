@@ -681,3 +681,9 @@ test('当日のリマインドのボタン：参加・日程変更・キャン�
     Object.assign(c, saved);
   }
 });
+
+test('応募者に知らせる面接の長さは30分', () => {
+  assert.strictEqual(ctx.interviewMinutesSafe_(), 30);
+  const r = rec({ interviewAt: '2026/12/23(水) 15:00' });
+  assert.match(ctx.reminderText_(r, 'meet', ctx.interviewMinutesSafe_()), /15:00〜15:30/);
+});
