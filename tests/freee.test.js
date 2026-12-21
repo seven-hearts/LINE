@@ -90,14 +90,14 @@ test('入金予定月（取り込み時）も取引先ごとの支払期日に�
   assert.strictEqual(ctx.paymentMonthsFor_('株式会社switch', 3), 1);
 });
 
-test('案件応募の実際の勤務時間（休憩を含む）と人数で請求する', () => {
+test('出勤者リストの実際の勤務時間（休憩を含む）と人数で請求する', () => {
   const w = (name, actualStart, actualEnd) => ({ name, actualStart, actualEnd });
   // 全員同じ時間
   let [inv] = plain(ctx.buildInvoices_([row()], '2026/10', { 'A-1': [w('山田', '8:30', '18:00'), w('佐藤', '8:30', '18:00')] }));
   assert.strictEqual(inv.lines[0].description, '10/8(木) 展示会運営 08:30〜18:00（9.5時間×2名）');
   assert.strictEqual(inv.lines[0].quantity, 19);
   assert.strictEqual(inv.lines[1].description, '10/8(木) 交通費（2名）');
-  assert.match(inv.warnings[0], /出勤（確定）の2名で計算しています（案件一覧の人数は3名）/);
+  assert.match(inv.warnings[0], /出勤者リストで確定の2名で計算しています（案件一覧の人数は3名）/);
   // 人によって違う・未入力の人は予定の時間（08:30〜17:30 = 9時間）
   [inv] = plain(ctx.buildInvoices_([row()], '2026/10', { 'A-1': [w('山田', '8:30', '18:00'), w('佐藤', '9:00', '17:00'), w('鈴木', '', '')] }));
   assert.deepStrictEqual(inv.lines.map((l) => [l.description, l.quantity]), [

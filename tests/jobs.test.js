@@ -496,6 +496,8 @@ test('返信をシート「案件応募」に書き込む（Webhook）', () => {
     withLock_ = function (fn) { return fn(); };
     replyMessage_ = function (t, m) { __replies.push(m[0].text); };
     now_ = function () { return '2099/09/20 09:00:00'; };
+    attendReady_ = function () { return true; };
+    recalcPayRows_ = function () {};
   `, c);
   // 日程ごとに受け付ける：まず早い日程（9/21）
   assert.strictEqual(c.handleTravelReply_({ replyToken: 'r' }, 'U1', '交通費：1,060円'), true);
@@ -673,7 +675,7 @@ function applyFlowCtx(rows) {
   const { c } = geminiCtx(() => gemOk({}));
   const pushes = [], replies = [], mails = [];
   const header = {};
-  c.COLUMNS[c.APPLY_SHEET].forEach((x, i) => { header[x[1]] = i; });
+  c.COLUMNS[c.ATTEND_SHEET].forEach((x, i) => { header[x[1]] = i; });
   Object.assign(c, { __rows: rows, __pushes: pushes, __replies: replies, __mails: mails, __header: header, __time: '2026/10/21 07:30:00' });
   vm.runInContext(`
     spreadsheet_ = function () { return { getSheetByName: function () { return {}; }, getUrl: function () { return 'https://sheet'; } }; };
@@ -688,6 +690,10 @@ function applyFlowCtx(rows) {
     replyMessage_ = function (t, m) { __replies.push(m[0].text); };
     now_ = function () { return __time; };
     MailApp = { sendEmail: function (to, s, b) { __mails.push([to, s, b]); } };
+    // このテストでは「案件応募」と「出勤者リスト」を同じ行で見せるので、2つのシートを合わせる処理は止めておく（別のテストで確かめる）
+    syncAttendance_ = function () { return 0; };
+    attendReady_ = function () { return true; };
+    slotsById_ = function () { return {}; };
   `, c);
   return { c, pushes, replies, mails };
 }
@@ -758,26 +764,28 @@ test('以前の「案件応募」：G列「時間」を「開始時間」「終�
     getMaxRows: () => grid.length
   };
   c.migrateApplyColumns_(sheet);
-  const work = ['勤務開始時間', '勤務終了時間', '休憩時間', '実働時間', '時間外（時間）', '深夜（時間）', '給与形態', '単価',
-    '基本給', '時間外割増', '深夜割増', '給与額', '手当', '所得税（丙欄）', '振込総額', '給与振込日'];
-  assert.deepStrictEqual(grid[0], ['応募日時', '状態', '勤務ステータス', '枠ID', '案件ID', 'タイトル', '日程', '開始予定時間', '終了予定時間', ...work, '氏名']);
-  assert.deepStrictEqual(grid[1], ['x', '確定', '出発確認済', 'A', 'a', 't', '2026/10/21', '08:30', '15:30', ...work.map(() => ''), '山田']);
+  // 「時間」を分け、「状態」から勤務ステータスを分ける（勤務・給与の列は「出勤者リスト」にあるので、ここでは足さない）
+  assert.deepStrictEqual(grid[0], ['応募日時', '状態', '勤務ステータス', '枠ID', '案件ID', 'タイトル', '日程', '開始予定時間', '終了予定時間', '氏名']);
+  assert.deepStrictEqual(grid[1], ['x', '確定', '出発確認済', 'A', 'a', 't', '2026/10/21', '08:30', '15:30', '山田']);
   assert.deepStrictEqual(grid[2].slice(1, 3), ['見送り', '']);
   c.migrateApplyColumns_(sheet); // 2回目は何もしない
-  assert.strictEqual(grid[0].length, 9 + work.length + 1);
-  // 新しく作るシートも同じ並び（H列・I列が予定、その右に実際の勤務と給与）
-  // 新しく作るシートの並び：氏名・電話番号が先頭、交通費は手当の右、応募日時・枠ID・案件IDは右端
+  assert.strictEqual(grid[0].length, 10);
+  // 「案件応募」は応募の管理だけ：氏名・電話番号・状態・取引先・タイトル・場所・予定の時間、右端に応募日時・枠ID・案件ID
   const fresh = plain(c.COLUMNS[c.APPLY_SHEET].map((x) => x[1]));
-  assert.deepStrictEqual(fresh.slice(0, 10), ['氏名', '電話番号', '状態', '勤務ステータス', '取引先', 'タイトル', '場所', '日程', '開始予定時間', '終了予定時間']);
-  assert.deepStrictEqual(fresh.slice(10, 27), ['勤務開始時間', '勤務終了時間', '休憩時間', '実働時間', '時間外（時間）', '深夜（時間）', '給与形態', '単価',
-    '基本給', '時間外割増', '深夜割増', '給与額', '手当', '交通費（往復）', '所得税（丙欄）', '振込総額', '給与振込日']);
+  assert.deepStrictEqual(fresh.slice(0, 9), ['氏名', '電話番号', '状態', '取引先', 'タイトル', '場所', '日程', '開始予定時間', '終了予定時間']);
+  assert.ok(!fresh.includes('勤務ステータス') && !fresh.includes('給与額'));
   assert.deepStrictEqual(fresh.slice(-3), ['応募日時', '枠ID', '案件ID']);
+  // 「出勤者リスト」：確定した人の勤務・給与・請求
+  const att = plain(c.COLUMNS[c.ATTEND_SHEET].map((x) => x[1]));
+  assert.deepStrictEqual(att.slice(0, 10), ['氏名', '電話番号', '状態', '勤務ステータス', '取引先', 'タイトル', '場所', '日程', '開始予定時間', '終了予定時間']);
+  assert.deepStrictEqual(att.slice(10, 27), ['勤務開始時間', '勤務終了時間', '休憩時間', '実働時間', '時間外（時間）', '深夜（時間）', '給与形態', '単価',
+    '基本給', '時間外割増', '深夜割増', '給与額', '手当', '交通費（往復）', '所得税（丙欄）', '振込総額', '給与振込日']);
+  assert.deepStrictEqual(att.slice(27, 33), ['請求単価', '請求時間', '請求額（自動）', '請求額（手入力）', '交通費・食費（請求）', '請求合計']);
+  assert.deepStrictEqual(att.slice(-3), ['出勤者リストに追加した日時', '枠ID', '案件ID']);
   // 選択肢：状態は4つ、勤務ステータスは8つ
   assert.deepStrictEqual(Object.values(plain(c.APPLY_STATUS)), ['応募', '確定', '見送り', '辞退']);
   assert.deepStrictEqual(Object.values(plain(c.WORK_STATUS)),
     ['詳細送付済', '出発時間確認済', '出発確認済', '出発確認中', '出勤', '遅刻', '連絡欠勤', '無断欠勤']);
-  const labels = plain(c.COLUMNS[c.APPLY_SHEET].map((x) => x[1]));
-  assert.deepStrictEqual(labels.slice(2, 4), ['状態', '勤務ステータス']); // C列・D列
 });
 
 test('詳細連絡を送ると「詳細送付済」になり、前の返信・出発確認は消える（送り直し）', () => {
@@ -1222,7 +1230,8 @@ test('「案件応募」の列を新しい順に並べ直す（値も一緒に�
   const moved = c.reorderColumns_(sheet, c.APPLY_SHEET);
   assert.ok(moved > 0);
   const want = plain(c.COLUMNS[c.APPLY_SHEET].map((x) => x[1])).filter((l) => old.includes(l));
-  assert.deepStrictEqual(grid[0], [...want, 'メモ（手入力）']);
+  // COLUMNS にない列（ここでは「出勤者リスト」に移す勤務の列と、手で足した列）は右端に、もとの順のまま残る
+  assert.deepStrictEqual(grid[0], [...want, ...old.filter((l) => !want.includes(l))]);
   grid[0].forEach((l, i) => assert.strictEqual(grid[1][i], 'v:' + l));
   assert.strictEqual(c.reorderColumns_(sheet, c.APPLY_SHEET), 0); // 2回目は何もしない
 });
@@ -1292,7 +1301,7 @@ test('勤務スタッフのカレンダー：1分ごとの処理で「勤務ス�
   c.__errors = errors;
   vm.runInContext(`
     sheet_ = function () { return { getSheetId: function () { return 7; } }; };
-    headerMap_ = function () { var m = {}; COLUMNS[APPLY_SHEET].forEach(function (x, i) { m[x[1]] = i; }); return m; };
+    headerMap_ = function () { var m = {}; COLUMNS[ATTEND_SHEET].forEach(function (x, i) { m[x[1]] = i; }); return m; };
     spreadsheet_ = function () { return { getUrl: function () { return 'https://sheet'; } }; };
     readAll_ = function (name) {
       if (name === JOB_SHEET) return [{ rec: { slotId: 'S1', place: '会場' }, row: 2 }];
@@ -1485,4 +1494,61 @@ test('案件応募の取引先・場所：「案件一覧」から入り、変�
   assert.deepStrictEqual(plain(ctx.applyTimeChanges_(apps, slots)), [{ row: 2, fields: { client: '株式会社テスト', place: 'インテックス大阪' } }]);
   const rec = plain(ctx.manualApplyRecord_(slots.S1, null, { status: '応募', name: '鈴木 一' }, '2026/12/21 10:00:00'));
   assert.deepStrictEqual([rec.client, rec.title, rec.place], ['株式会社テスト', '展示会', 'インテックス大阪']);
+});
+
+test('以前の「案件応募」を「案件応募」と「出勤者リスト」に分ける（控えを作り、確定の行と勤務の記録を移し、勤務の列を消す）', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Code.gs', 'Jobs.gs', 'JobsApp.gs', 'Payroll.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const oldHeader = ['氏名', '電話番号', '状態', '勤務ステータス', '取引先', 'タイトル', '場所', '日程', '開始予定時間', '終了予定時間',
+    '勤務開始時間', '勤務終了時間', '休憩時間', '実働時間', '給与額', '手当', '交通費（往復）', '給与振込日', 'LINEユーザーID', '結果の通知日時',
+    '詳細連絡日時', '出発時間', '管理メモ', '応募日時', '枠ID', '案件ID', '自分で足した列'];
+  const row = (o) => oldHeader.map((l) => (o[l] === undefined ? '' : o[l]));
+  const grid = [
+    oldHeader,
+    row({ 氏名: '山田', 状態: '確定', 勤務ステータス: '出勤', タイトル: '展示会', 日程: '2026/12/01', 勤務開始時間: '9:00', 勤務終了時間: '18:00', 休憩時間: '1:00', 給与額: 9600, '交通費（往復）': 1060, LINEユーザーID: 'U1', 管理メモ: 'メモ', 枠ID: 'S1', 案件ID: 'C1', 自分で足した列: 'x' }),
+    row({ 氏名: '佐藤', 状態: '辞退', 勤務ステータス: '詳細送付済', 詳細連絡日時: '2026/11/28', LINEユーザーID: 'U2', 枠ID: 'S1', 案件ID: 'C1' }), // 確定のあと辞退：取消で残す
+    row({ 氏名: '鈴木', 状態: '応募', LINEユーザーID: 'U3', 枠ID: 'S1', 案件ID: 'C1' }),                                                // 応募だけ：移さない
+    row({ 氏名: '高橋', 状態: '確定', LINEユーザーID: 'U4', 枠ID: 'S2', 案件ID: 'C2' })                                                 // 確定・まだ何もない
+  ];
+  const apply = {
+    getLastColumn: () => grid[0].length,
+    getLastRow: () => grid.length,
+    getRange: (r, col, nr, nc) => ({
+      getValues: () => grid.slice(r - 1, r - 1 + (nr || 1)).map((x) => x.slice(col - 1, col - 1 + (nc || 1))),
+      getDisplayValues: () => grid.slice(r - 1, r - 1 + (nr || 1)).map((x) => x.slice(col - 1, col - 1 + (nc || 1)).map(String))
+    }),
+    deleteColumn: (col) => grid.forEach((x) => x.splice(col - 1, 1)),
+    copyTo: () => ({ setName: (n) => { backups.push(n); } })
+  };
+  const backups = [], appended = [];
+  const sheets = { '案件応募': apply };
+  const ss = { getSheetByName: (n) => sheets[n] || null };
+  c.__ss = ss; c.__sheets = sheets; c.__appended = appended;
+  vm.runInContext(`
+    ensureSheet_ = function (ss, name) { var sh = { getLastRow: function () { return 1; } }; __sheets[name] = sh; return sh; };
+    appendRecords_ = function (name, recs) { recs.forEach(function (r) { __appended.push([name, r]); }); return 2; };
+    now_ = function () { return '2026/12/21 12:00:00'; };
+    SpreadsheetApp = { flush: function () {} };
+    console = { log: function () {} };
+  `, c);
+  assert.strictEqual(c.migrateToAttendance_(ss), 3);
+  assert.deepStrictEqual(backups, ['案件応募（移行前の控え）']);
+  // 移した行：確定2人と、取消1人（確定のあと辞退し、詳細連絡を送っていた人）
+  const recs = plain(appended.map((x) => x[1]));
+  assert.deepStrictEqual(appended.map((x) => x[0]), ['出勤者リスト', '出勤者リスト', '出勤者リスト']);
+  assert.deepStrictEqual(recs.map((r) => [r.name, r.status]), [['山田', '確定'], ['佐藤', '取消'], ['高橋', '確定']]);
+  const y = recs[0];
+  assert.deepStrictEqual([y.workStatus, y.actualStart, y.actualEnd, y.actualBreak, y.pay, y.fare, y.userId, y.adminMemo, y.slotId, y.caseId, y.title, y.date],
+    ['出勤', '9:00', '18:00', '1:00', 9600, 1060, 'U1', 'メモ', 'S1', 'C1', '展示会', '2026/12/01']);
+  assert.strictEqual(recs[1].detailSentAt, '2026/11/28');
+  // 「案件応募」には応募の列（と手で足した列）だけが残る。値もそのまま
+  assert.deepStrictEqual(grid[0], ['氏名', '電話番号', '状態', '取引先', 'タイトル', '場所', '日程', '開始予定時間', '終了予定時間',
+    'LINEユーザーID', '結果の通知日時', '管理メモ', '応募日時', '枠ID', '案件ID', '自分で足した列']);
+  assert.deepStrictEqual(grid[1].slice(0, 3), ['山田', '', '確定']);
+  assert.strictEqual(grid[1][grid[0].indexOf('自分で足した列')], 'x');
+  // 2回目は何もしない（もう分けてある）
+  assert.strictEqual(c.migrateToAttendance_(ss), 0);
+  assert.strictEqual(appended.length, 3);
 });

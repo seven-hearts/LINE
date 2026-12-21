@@ -22,8 +22,12 @@ function setupJobSheets_(ss) {
   var jobs = ensureSheet_(ss, JOB_SHEET);
   reorderColumns_(jobs, JOB_SHEET);
   migrateApplyColumns_(ss.getSheetByName(APPLY_SHEET));
+  // 以前の「案件応募」にあった勤務・給与の列と確定した人を「出勤者リスト」に移す（1回だけ。移す前に「案件応募」を丸ごと控えておく）
+  migrateToAttendance_(ss);
   ensureSheet_(ss, APPLY_SHEET);
   reorderColumns_(ss.getSheetByName(APPLY_SHEET), APPLY_SHEET);
+  var attend = ensureSheet_(ss, ATTEND_SHEET);
+  reorderColumns_(attend, ATTEND_SHEET);
   ensureSheet_(ss, IMPORT_SHEET);
 
   var h = headerMap_(jobs);
@@ -40,21 +44,26 @@ function setupJobSheets_(ss) {
 
   var apply = ss.getSheetByName(APPLY_SHEET);
   var statusValues = Object.keys(APPLY_STATUS).map(function (k) { return APPLY_STATUS[k]; });
-  var workValues = Object.keys(WORK_STATUS).map(function (k) { return WORK_STATUS[k]; });
-  apply.getRange(2, headerMap_(apply)['勤務ステータス'] + 1, apply.getMaxRows() - 1, 1).setDataValidation(
-    SpreadsheetApp.newDataValidation().requireValueInList(workValues, true).setAllowInvalid(false).build());
   apply.getRange(2, headerMap_(apply)['状態'] + 1, apply.getMaxRows() - 1, 1).setDataValidation(
     SpreadsheetApp.newDataValidation().requireValueInList(statusValues, true).setAllowInvalid(false).build());
-  var ah = headerMap_(apply);
-  var acol = function (label) { return apply.getRange(2, ah[label] + 1, apply.getMaxRows() - 1, 1); };
-  ['交通費（往復）', '単価', '基本給', '時間外割増', '深夜割増', '給与額', '手当', '所得税（丙欄）', '振込総額'].forEach(function (l) { acol(l).setNumberFormat('¥#,##0'); });
-  ['時間外（時間）', '深夜（時間）'].forEach(function (l) { acol(l).setNumberFormat('0.##'); });
-  acol('実働時間').setNumberFormat('0.##');
-  // 休憩時間は書式なしテキスト（「1:00」と入れても時刻に変わらないように）。時刻に変わってしまった値は文字に戻す
-  acol('休憩時間').setNumberFormat('@');
-  fixBreakCells_(apply, ah);
-  acol('給与形態').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(UNITS, true).build());
   applySheetFont_(apply);
+
+  // 「出勤者リスト」：勤務ステータスの選択肢、金額・時間の書式、取消の行をグレーに
+  var workValues = Object.keys(WORK_STATUS).map(function (k) { return WORK_STATUS[k]; });
+  var th = headerMap_(attend);
+  var tcol = function (label) { return attend.getRange(2, th[label] + 1, attend.getMaxRows() - 1, 1); };
+  tcol('勤務ステータス').setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInList(workValues, true).setAllowInvalid(false).build());
+  ['交通費（往復）', '単価', '基本給', '時間外割増', '深夜割増', '給与額', '手当', '所得税（丙欄）', '振込総額',
+    '請求単価', '請求額（自動）', '請求額（手入力）', '交通費・食費（請求）', '請求合計'].forEach(function (l) { tcol(l).setNumberFormat('¥#,##0'); });
+  ['実働時間', '時間外（時間）', '深夜（時間）', '請求時間'].forEach(function (l) { tcol(l).setNumberFormat('0.##'); });
+  // 休憩時間は書式なしテキスト（「1:00」と入れても時刻に変わらないように）。時刻に変わってしまった値は文字に戻す
+  tcol('休憩時間').setNumberFormat('@');
+  fixBreakCells_(attend, th);
+  tcol('給与形態').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(UNITS, true).build());
+  grayOutCancelledAttend_(attend, th['状態'] + 1);
+  applySheetFont_(attend);
+  syncAttendance_();
   fillApplyPayTerms_();
   recalcAllPay_();
 }
@@ -175,7 +184,7 @@ function alignClientNames_(partners) {
 
 function jobSheets_() {
   var ss = spreadsheet_();
-  if (!ss.getSheetByName(JOB_SHEET) || !ss.getSheetByName(APPLY_SHEET) || !ss.getSheetByName(IMPORT_SHEET)) setupJobSheets_(ss);
+  if (!ss.getSheetByName(JOB_SHEET) || !ss.getSheetByName(APPLY_SHEET) || !ss.getSheetByName(ATTEND_SHEET) || !ss.getSheetByName(IMPORT_SHEET)) setupJobSheets_(ss);
 }
 
 // ---- シートの読み書き（行を見出し名で扱う） ----
@@ -701,9 +710,12 @@ function migrateJobIds() {
     if (headerMap_(sheet_(JOB_SHEET))['旧枠ID'] === undefined) ensureSheet_(spreadsheet_(), JOB_SHEET);
     var jobs = readAll_(JOB_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
     var apps = readAll_(APPLY_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
+    var attends = readAll_(ATTEND_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
     var m = jobIdMigration_(jobs, apps);
+    var mt = jobIdMigration_(jobs, attends); // 「出勤者リスト」の ID も同じように変える
     m.jobs.forEach(function (f) { updateCells_(JOB_SHEET, f.row, { caseId: f.caseId, slotId: f.slotId, oldSlotId: f.oldSlotId }); });
     m.apps.forEach(function (f) { updateCells_(APPLY_SHEET, f.row, { caseId: f.caseId, slotId: f.slotId }); });
+    mt.apps.forEach(function (f) { updateCells_(ATTEND_SHEET, f.row, { caseId: f.caseId, slotId: f.slotId }); });
     return m.jobs.length;
   });
   ui.alert(n ? n + '行の ID を新しい形式にしました。' : '以前の形式の ID はありませんでした。');
@@ -736,17 +748,10 @@ function onJobPostback_(ev, userId, params) {
   if (reply.indexOf('応募を受け付けました') === 0) notifyAdmin_('案件への応募', fullName_(staff));
 }
 
-/** 「案件応募」を編集したとき（onStatusEdit から）。実働時間・給与額を計算し、確定・見送りを本人に知らせる */
+/** 「案件応募」を編集したとき（onStatusEdit から）。確定・見送り・辞退を本人に知らせ、「出勤者リスト」を合わせる */
 function onApplyEdit_(e) {
   var sh = e.range.getSheet();
   var header = headerMap_(sh);
-  // 給与の計算でエラーになっても、確定・見送りなどの連絡は止めない（エラーはシート「エラーログ」に残す）
-  try {
-    updateWorkPay_(sh, header, e.range);
-  } catch (err) {
-    console.error('updateWorkPay failed', err && err.stack || err);
-    logError_('案件応募：給与の計算', '', err);
-  }
   var statusCol = header['状態'] + 1;
   if (e.range.getColumn() > statusCol || e.range.getLastColumn() < statusCol) return;
   var firstRow = Math.max(e.range.getRow(), 2);
@@ -804,6 +809,13 @@ function onApplyEdit_(e) {
     }
   });
   recountSlots_(); // 「案件一覧」の応募人数・確定人数
+  // 確定にした人を「出勤者リスト」に足す・確定でなくなった人を「取消」にする
+  try {
+    syncAttendance_();
+  } catch (err) {
+    console.error('syncAttendance failed', err && err.stack || err);
+    logError_('出勤者リストの更新', '', err);
+  }
 }
 
 /** 勤務時間・休憩・給与形態・単価・手当・交通費を編集した行の、実働時間・給与額・所得税・振込総額を計算し直す */
@@ -845,20 +857,23 @@ function withDisplayTimes_(sh, header, firstRow, values) {
  * firstRow から続く行（values はその行の値）の、実働時間・給与額・所得税・振込総額を書き、割増のある行の勤務時間を黄色にする。
  * 給与振込日が入っている行（振込データを作った行）は、変えない
  */
-function writePayRows_(sh, header, firstRow, values, timesShown) {
+function writePayRows_(sh, header, firstRow, values, timesShown, slots) {
   if (!values.length) return;
   if (!timesShown) values = withDisplayTimes_(sh, header, firstRow, values);
+  slots = slots || slotsById_();
   var out = {};
-  PAY_OUTPUT_COLUMNS.forEach(function (c) { out[c[1]] = []; });
+  PAY_OUTPUT_COLUMNS.concat(BILL_OUTPUT_COLUMNS).forEach(function (c) { out[c[1]] = []; });
   var colors = [];
   values.forEach(function (v) {
-    var app = rowToRecord_(APPLY_SHEET, header, v);
+    var app = rowToRecord_(ATTEND_SHEET, header, v);
+    var f = rowPayFields_(app, slots[app.slotId]);
+    // 請求は振込済みでも「案件一覧」に合わせる。給与は振込済み（給与振込日あり）なら今の値のまま
+    BILL_OUTPUT_COLUMNS.forEach(function (c) { out[c[1]].push([f[c[0]]]); });
     if (str_(app.paidOn)) {
-      Object.keys(out).forEach(function (l) { out[l].push([header[l] === undefined ? '' : v[header[l]]]); });
+      PAY_OUTPUT_COLUMNS.forEach(function (c) { out[c[1]].push([header[c[1]] === undefined ? '' : v[header[c[1]]]]); });
       colors.push(null);
       return;
     }
-    var f = rowPayFields_(app);
     PAY_OUTPUT_COLUMNS.forEach(function (c) { out[c[1]].push([f[c[0]]]); });
     colors.push(f.premium ? PREMIUM_COLOR : '');
   });
@@ -875,7 +890,7 @@ function writePayRows_(sh, header, firstRow, values, timesShown) {
 }
 
 /**
- * setup から：「案件応募」の休憩時間で、時刻（Date）や時刻の数値（1:00 → 0.0416…）に変わってしまったセルを、
+ * setup から：「出勤者リスト」の休憩時間で、時刻（Date）や時刻の数値（1:00 → 0.0416…）に変わってしまったセルを、
  * 「1:00」の形の文字に戻す。直したセルの数を返す
  */
 function fixBreakCells_(sh, header) {
@@ -894,9 +909,9 @@ function fixBreakCells_(sh, header) {
   return fixed;
 }
 
-/** setup から：「案件応募」のすべての行（振込済みを除く）の給与を、今の計算のしかたで計算し直す */
+/** setup から：「出勤者リスト」のすべての行（給与は振込済みを除く）の給与と請求を、今の計算のしかたで計算し直す */
 function recalcAllPay_() {
-  var sh = sheet_(APPLY_SHEET);
+  var sh = sheet_(ATTEND_SHEET);
   if (sh.getLastRow() < 2) return;
   var header = headerMap_(sh);
   if (header['給与額'] === undefined || header['振込総額'] === undefined) return;
@@ -910,7 +925,7 @@ function recalcAllPay_() {
  */
 var PAY_SYNC_MAX_ROWS = 50;
 function syncPayRows_() {
-  var sh = sheet_(APPLY_SHEET);
+  var sh = sheet_(ATTEND_SHEET);
   if (sh.getLastRow() < 2) return 0;
   var header = headerMap_(sh);
   if (header['給与額'] === undefined || header['実働時間'] === undefined || header['振込総額'] === undefined) return 0;
@@ -920,16 +935,17 @@ function syncPayRows_() {
     if (na !== null && nb !== null) return Math.abs(na - nb) < 0.005;
     return str_(a) === str_(b);
   };
+  var slots = slotsById_();
   var fixed = 0;
   values.forEach(function (v, k) {
     if (fixed >= PAY_SYNC_MAX_ROWS) return;
-    var app = rowToRecord_(APPLY_SHEET, header, v);
-    if (str_(app.paidOn)) return;
-    var f = rowPayFields_(app);
-    // 列があるものだけ比べる（setup 前で列がないものは比べない）
-    var ok = PAY_OUTPUT_COLUMNS.every(function (c) { return header[c[1]] === undefined || same(app[c[0]], f[c[0]]); });
+    var app = rowToRecord_(ATTEND_SHEET, header, v);
+    var f = rowPayFields_(app, slots[app.slotId]);
+    // 列があるものだけ比べる（setup 前で列がないものは比べない）。振込済みの行は請求だけ比べる
+    var cols = str_(app.paidOn) ? BILL_OUTPUT_COLUMNS : PAY_OUTPUT_COLUMNS.concat(BILL_OUTPUT_COLUMNS);
+    var ok = cols.every(function (c) { return header[c[1]] === undefined || same(app[c[0]], f[c[0]]); });
     if (ok) return;
-    writePayRows_(sh, header, k + 2, [v], true);
+    writePayRows_(sh, header, k + 2, [v], true, slots);
     fixed++;
   });
   return fixed;
@@ -937,24 +953,136 @@ function syncPayRows_() {
 
 /** 指定した行（シートの行番号）だけ計算し直す（交通費の返信が来たときなど） */
 function recalcPayRows_(rows) {
-  var sh = sheet_(APPLY_SHEET);
+  var sh = sheet_(ATTEND_SHEET);
+  if (!sh || !rows.length) return;
   var header = headerMap_(sh);
   if (header['給与額'] === undefined) return;
+  var slots = slotsById_();
   rows.forEach(function (row) {
-    writePayRows_(sh, header, row, sh.getRange(row, 1, 1, sh.getLastColumn()).getValues());
+    writePayRows_(sh, header, row, sh.getRange(row, 1, 1, sh.getLastColumn()).getValues(), false, slots);
   });
 }
 
-/** setup から：給与形態・単価が空欄の応募に、「案件一覧」のスタッフ向け給与を入れる */
+/** setup から：「出勤者リスト」で給与形態・単価が空欄の行に、「案件一覧」のスタッフ向け給与を入れる */
 function fillApplyPayTerms_() {
-  var slots = {};
-  readAll_(JOB_SHEET).forEach(function (x) { if (x.rec.slotId) slots[x.rec.slotId] = x.rec; });
-  readAll_(APPLY_SHEET).forEach(function (x) {
+  var slots = slotsById_();
+  readAll_(ATTEND_SHEET).forEach(function (x) {
     var a = x.rec;
     if (str_(a.payUnit) || str_(a.payRate) || !slots[a.slotId]) return;
     var t = staffPayTerms_(slots[a.slotId].staffPay);
-    if (t) updateCells_(APPLY_SHEET, x.row, { payUnit: t.unit, payRate: t.rate });
+    if (t) updateCells_(ATTEND_SHEET, x.row, { payUnit: t.unit, payRate: t.rate });
   });
+}
+
+/** 枠ID → 「案件一覧」の行 */
+function slotsById_() {
+  var slots = {};
+  readAll_(JOB_SHEET).forEach(function (x) { if (x.rec.slotId) slots[x.rec.slotId] = x.rec; });
+  return slots;
+}
+
+// ---- 出勤者リスト ----
+
+/**
+ * 「案件応募」に合わせて「出勤者リスト」を直す（確定した人の行を足す・確定でなくなった行を「取消」にする・確定に戻す）。
+ * 「案件応募」で状態を変えたとき・手で追加したとき・1分ごと・setup で呼ぶ。変えた行の数を返す
+ */
+function syncAttendance_() {
+  var ss = spreadsheet_();
+  if (!ss.getSheetByName(APPLY_SHEET) || !ss.getSheetByName(ATTEND_SHEET)) return 0;
+  var apps = readAll_(APPLY_SHEET).map(function (x) { return x.rec; });
+  var attends = readAll_(ATTEND_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
+  var ch = attendanceChanges_(apps, attends, slotsById_(), now_());
+  ch.update.forEach(function (u) { updateCells_(ATTEND_SHEET, u.row, u.fields); });
+  var rows = ch.update.map(function (u) { return u.row; });
+  if (ch.add.length) {
+    var first = appendRecords_(ATTEND_SHEET, ch.add);
+    ch.add.forEach(function (r, i) { rows.push(first + i); });
+  }
+  recalcPayRows_(rows); // 請求（取消の行は空にする）と給与
+  return rows.length;
+}
+
+/** 「出勤者リスト」を手で編集したとき（onStatusEdit から）：勤務時間・単価・手当・交通費・請求額（手入力）なら計算し直す */
+function onAttendEdit_(e) {
+  var sh = e.range.getSheet();
+  try {
+    updateWorkPay_(sh, headerMap_(sh), e.range);
+  } catch (err) {
+    console.error('updateWorkPay failed', err && err.stack || err);
+    logError_('出勤者リスト：給与・請求の計算', '', err);
+  }
+}
+
+/** 「出勤者リスト」で、状態が「取消」の行をグレーにする（条件付き書式。何度実行しても1つだけ） */
+function grayOutCancelledAttend_(sh, statusCol) {
+  var letter = sh.getRange(1, statusCol).getA1Notation().replace(/\d+/g, '');
+  var formula = '=$' + letter + '2="' + ATTEND_CANCELLED + '"';
+  var mine = function (rule) {
+    var c = rule.getBooleanCondition();
+    var v = c && c.getCriteriaValues();
+    return !!(v && v.length && String(v[0]).indexOf('2="' + ATTEND_CANCELLED + '"') >= 0);
+  };
+  var rules = sh.getConditionalFormatRules().filter(function (r) { return !mine(r); });
+  rules.push(SpreadsheetApp.newConditionalFormatRule()
+    .whenFormulaSatisfied(formula)
+    .setBackground('#e0e0e0')
+    .setFontColor('#757575')
+    .setRanges([sh.getRange(2, 1, sh.getMaxRows() - 1, sh.getMaxColumns())])
+    .build());
+  sh.setConditionalFormatRules(rules);
+}
+
+/**
+ * setup から：以前の「案件応募」（勤務・給与の列がある）を、「案件応募」と「出勤者リスト」に分ける（1回だけ）。
+ * 1. 「案件応募」を丸ごとシート「案件応募（移行前の控え）」に写す
+ * 2. 確定の行（と、確定でなくても勤務の記録がある行は「取消」として）を、入力済みの値と一緒に「出勤者リスト」に入れる
+ * 3. 「案件応募」から勤務・給与の列を消す
+ * 移した行の数を返す
+ */
+var APPLY_BACKUP_SHEET = '案件応募（移行前の控え）';
+function migrateToAttendance_(ss) {
+  var apply = ss.getSheetByName(APPLY_SHEET);
+  if (!apply || !apply.getLastColumn()) return 0;
+  var ah = headerMap_(apply);
+  if (ah['勤務ステータス'] === undefined && ah['勤務開始時間'] === undefined && ah['給与額'] === undefined) return 0; // 分け済み
+  var moved = 0;
+  var attend = ss.getSheetByName(ATTEND_SHEET);
+  if (!attend || attend.getLastRow() < 2) {
+    if (!ss.getSheetByName(APPLY_BACKUP_SHEET)) apply.copyTo(ss).setName(APPLY_BACKUP_SHEET);
+    attend = ensureSheet_(ss, ATTEND_SHEET);
+    var recs = [];
+    if (apply.getLastRow() >= 2) {
+      var range = apply.getRange(2, 1, apply.getLastRow() - 1, apply.getLastColumn());
+      var values = withDisplayTimes_(apply, ah, 2, range.getValues());
+      var now = now_();
+      values.forEach(function (v) {
+        var app = rowToRecord_(APPLY_SHEET, ah, v);
+        var a = rowToRecord_(ATTEND_SHEET, ah, v); // 同じ見出しの列の値をそのまま移す
+        var worked = ['workStatus', 'actualStart', 'actualEnd', 'detailSentAt', 'fare', 'paidOn'].some(function (k) { return str_(a[k]) !== ''; });
+        var confirmed = app.status === APPLY_STATUS.CONFIRMED;
+        if (!confirmed && !worked) return;
+        if (!str_(a.slotId) && !str_(a.name)) return;
+        a.status = confirmed ? APPLY_STATUS.CONFIRMED : ATTEND_CANCELLED;
+        a.confirmedAt = now;
+        recs.push(a);
+      });
+    }
+    SpreadsheetApp.flush();
+    if (recs.length) appendRecords_(ATTEND_SHEET, recs);
+    moved = recs.length;
+  }
+  // 「案件応募」から、出勤者リストに移した勤務・給与の列を消す（右から順に）
+  var keep = {};
+  COLUMNS[APPLY_SHEET].forEach(function (c) { keep[c[1]] = true; });
+  var moveLabels = {};
+  COLUMNS[ATTEND_SHEET].forEach(function (c) { if (!keep[c[1]]) moveLabels[c[1]] = true; });
+  var header = apply.getRange(1, 1, 1, apply.getLastColumn()).getValues()[0];
+  for (var i = header.length - 1; i >= 0; i--) {
+    if (moveLabels[str_(header[i])]) apply.deleteColumn(i + 1);
+  }
+  console.log('「案件応募」の確定した人 ' + moved + '行を「出勤者リスト」に移しました（もとのシートは「' + APPLY_BACKUP_SHEET + '」に控えてあります）');
+  return moved;
 }
 
 // ---- 「案件応募」に手で追加する（ManualApply.html から呼ぶ） ----
@@ -1014,6 +1142,7 @@ function manualApplyAdd(req) {
       return { label: label, row: row, rec: rec };
     });
     recountSlots_(); // 「案件一覧」の応募人数・確定人数
+    syncAttendance_(); // 確定で追加した人を「出勤者リスト」に
     return out;
   });
 
@@ -1059,7 +1188,7 @@ function confirmedByCase_(now) {
   readAll_(JOB_SHEET).forEach(function (x) { if (x.rec.slotId) slots[x.rec.slotId] = x.rec; });
   var cases = {};
   var order = [];
-  readAll_(APPLY_SHEET).forEach(function (x) {
+  readAll_(ATTEND_SHEET).forEach(function (x) {
     var a = x.rec;
     a._row = x.row;
     if (a.status !== APPLY_STATUS.CONFIRMED || !a.userId || !slots[a.slotId]) return;
@@ -1089,12 +1218,14 @@ function confirmedByCase_(now) {
 function detailSendInit() {
   var selected = {};
   var sh = SpreadsheetApp.getActiveSheet();
-  if (sh && sh.getName() === APPLY_SHEET) {
+  // 「出勤者リスト」か「案件応募」で行を選んでから開くと、その案件・日程を選んでおく
+  if (sh && (sh.getName() === ATTEND_SHEET || sh.getName() === APPLY_SHEET)) {
     var header = headerMap_(sh);
     (sh.getActiveRangeList() ? sh.getActiveRangeList().getRanges() : []).forEach(function (range) {
-      if (range.getRow() < 2) return;
-      sh.getRange(range.getRow(), header['案件ID'] + 1, range.getNumRows(), 1).getValues()
-        .forEach(function (v) { if (v[0]) selected[v[0]] = true; });
+      if (range.getRow() < 2 || header['案件ID'] === undefined || header['日程'] === undefined) return;
+      var ids = sh.getRange(range.getRow(), header['案件ID'] + 1, range.getNumRows(), 1).getValues();
+      var dates = sh.getRange(range.getRow(), header['日程'] + 1, range.getNumRows(), 1).getValues();
+      ids.forEach(function (v, i) { if (v[0]) selected[detailGroupKey_({ caseId: v[0], date: dates[i][0] })] = true; });
     });
   }
   return {
@@ -1160,7 +1291,7 @@ function detailSend(req) {
       sent.push(s.name);
       // 送り直したときは、前の返信を消して、もう一度返信してもらう
       s.apps.forEach(function (a) {
-        updateCells_(APPLY_SHEET, a._row, {
+        updateCells_(ATTEND_SHEET, a._row, {
           workStatus: WORK_STATUS.DETAIL_SENT, detailSentAt: now_(), fare: '', departure: '', travelRepliedAt: '',
           departCheckSentAt: '', departAnswer: '', departAnsweredAt: '', departAlertAt: ''
         });
@@ -1224,11 +1355,17 @@ function uploadDetailPdf(pdf) {
 // ---- 交通費・出発時間の返信（Webhook の onText_ から） ----
 
 /** 返信として受け付けたら true（返信を待っていない人や、読めない文章なら false で、担当者が手で対応する） */
+/** 「出勤者リスト」があるか（新しい版の setup の前は、出発確認などの返信を受け付けずに担当者に任せる） */
+function attendReady_() {
+  return !!spreadsheet_().getSheetByName(ATTEND_SHEET);
+}
+
 function handleTravelReply_(ev, userId, text) {
   var r = parseTravelReply_(text);
   if (r.fare === null && !r.departure) return false;
+  if (!attendReady_()) return false;
   var reply = withLock_(function () {
-    var apps = readAll_(APPLY_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
+    var apps = readAll_(ATTEND_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
     var groups = travelPending_(apps, userId, new Date());
     if (!groups.length) return '';
     var target = groups[0];
@@ -1241,7 +1378,7 @@ function handleTravelReply_(ev, userId, text) {
       if (fare !== null && departure) f.travelRepliedAt = now_();
       // 出発時間がわかったら「出発時間確認済」（出発時間になると出発確認を送る）
       if (departure) f.workStatus = WORK_STATUS.DEPART_TIME_OK;
-      updateCells_(APPLY_SHEET, a._row, f);
+      updateCells_(ATTEND_SHEET, a._row, f);
     });
     // 交通費が入ったら振込総額を計算し直す
     if (fare !== null) {
@@ -1277,31 +1414,20 @@ function migrateApplyColumns_(sh) {
     var h = headerMap_(sh);
     if (h[p[0]] !== undefined && h[p[1]] === undefined) sh.getRange(1, h[p[0]] + 1, 1, 1).setValues([[p[1]]]);
   });
-  // 実際の勤務・給与の列を「終了予定時間」の右に足す
-  var prev = '終了予定時間';
-  APPLY_WORK_LABELS.forEach(function (label) {
-    var h = headerMap_(sh);
-    if (h[prev] === undefined) return;
-    if (h[label] === undefined) {
-      var col = h[prev] + 1;
-      sh.insertColumnAfter(col);
-      // 入れた列は左の列の入力規則・書式を引き継ぐため、いったん外す（setup で付け直す）
-      if (sh.getMaxRows() > 1) sh.getRange(2, col + 1, sh.getMaxRows() - 1, 1).clearDataValidations();
-      sh.getRange(1, col + 1, 1, 1).setValues([[label]]);
-    }
-    prev = label;
-  });
+  // 実際の勤務・給与の列は「出勤者リスト」にある（以前の「案件応募」にあった分は migrateToAttendance_ で移す）
 }
 
-/** 「案件応募」の日程・開始時間・終了時間・取引先・場所を「案件一覧」に合わせる（案件一覧を編集したとき・1分ごと） */
+/** 「案件応募」「出勤者リスト」の日程・開始時間・終了時間・取引先・場所を「案件一覧」に合わせる（案件一覧を編集したとき・1分ごと） */
 function syncApplyTimes_() {
   var ss = spreadsheet_();
   if (!ss.getSheetByName(APPLY_SHEET) || !ss.getSheetByName(JOB_SHEET)) return;
   fixDuplicateSlotIds_();
-  var slots = {};
-  readAll_(JOB_SHEET).forEach(function (x) { if (x.rec.slotId) slots[x.rec.slotId] = x.rec; });
-  var apps = readAll_(APPLY_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
-  applyTimeChanges_(apps, slots).forEach(function (c) { updateCells_(APPLY_SHEET, c.row, c.fields); });
+  var slots = slotsById_();
+  [APPLY_SHEET, ATTEND_SHEET].forEach(function (name) {
+    if (!ss.getSheetByName(name)) return;
+    var rows = readAll_(name).map(function (x) { x.rec._row = x.row; return x.rec; });
+    applyTimeChanges_(rows, slots).forEach(function (c) { updateCells_(name, c.row, c.fields); });
+  });
   recountSlots_();
 }
 
@@ -1310,8 +1436,12 @@ function fixDuplicateSlotIds_() {
   var jobs = readAll_(JOB_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
   var apps = readAll_(APPLY_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
   var fixes = duplicateSlotFixes_(jobs, apps);
+  // 「出勤者リスト」の行も同じように付け直す（「案件応募」と結びついたままにするため）
+  var attendFixes = spreadsheet_().getSheetByName(ATTEND_SHEET)
+    ? duplicateSlotFixes_(jobs, readAll_(ATTEND_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; })).apps : [];
   fixes.jobs.forEach(function (f) { updateCells_(JOB_SHEET, f.row, { slotId: f.slotId }); });
   fixes.apps.forEach(function (f) { updateCells_(APPLY_SHEET, f.row, { slotId: f.slotId }); });
+  attendFixes.forEach(function (f) { updateCells_(ATTEND_SHEET, f.row, { slotId: f.slotId }); });
   return fixes.jobs.length;
 }
 
@@ -1325,26 +1455,28 @@ function onJobSheetEdit_(e) {
   syncApplyTimes_();
 }
 
-/** 1分ごと（runScheduler から）：時間の同期と出発確認 */
+/** 1分ごと（runScheduler から）：時間の同期・出勤者リストの更新・給与と請求の見直し・出発確認・終了確認 */
 function runJobScheduler_(now) {
   var ss = spreadsheet_();
-  var apply = ss.getSheetByName(APPLY_SHEET);
-  if (!apply) return;
-  var header = headerMap_(apply);
+  var attend = ss.getSheetByName(ATTEND_SHEET);
+  // 「出勤者リスト」がまだない（setup 前）ときは何もしない（新しい版の setup が自動で作る）
+  if (!attend) return;
+  var header = headerMap_(attend);
   // setup を実行し直していない（列がない）と送信の記録が残せず、1分ごとに送り続けてしまうため何もしない
-  // 予定の時間の列名が以前のまま（setup 前）なら、ここで直す
-  if (header['開始時間'] !== undefined && header['開始予定時間'] === undefined) {
-    migrateApplyColumns_(apply);
-    header = headerMap_(apply);
-  }
   var needed = ['勤務ステータス', '開始予定時間', '出発確認の送信日時', '担当者への通知日時', '終了確認の送信日時', '終了報告の日時'];
   if (needed.some(function (l) { return header[l] === undefined; })) return;
   syncApplyTimes_();
   try {
+    syncAttendance_();
+  } catch (err) {
+    console.error('attendance sync failed', err && err.stack || err);
+    logError_('出勤者リストの更新（1分ごと）', '', err);
+  }
+  try {
     syncPayRows_();
   } catch (err) {
     console.error('pay sync failed', err && err.stack || err);
-    logError_('案件応募：給与の計算（1分ごと）', '', err);
+    logError_('出勤者リスト：給与・請求の計算（1分ごと）', '', err);
   }
   try {
     syncWorkCalendar_(now);
@@ -1352,7 +1484,7 @@ function runJobScheduler_(now) {
     console.error('work calendar failed', err && err.stack || err);
     logError_('勤務スタッフのカレンダー', '', err);
   }
-  readAll_(APPLY_SHEET).forEach(function (x) {
+  readAll_(ATTEND_SHEET).forEach(function (x) {
     var app = x.rec;
     if (!app.userId) return;
     if (endCheckDue_(app, now)) {
@@ -1361,7 +1493,7 @@ function runJobScheduler_(now) {
         var ok = pushMessage_(app.userId, [textMessage_(endCheckText_())]);
         var f = { endCheckSentAt: now_() };
         if (!ok) f.adminMemo = appendMemo_(app.adminMemo, '終了確認を送れませんでした：' + lastLineError_);
-        updateCells_(APPLY_SHEET, x.row, f);
+        updateCells_(ATTEND_SHEET, x.row, f);
       } catch (err) {
         logError_('終了確認', app.userId, err);
       }
@@ -1371,14 +1503,14 @@ function runJobScheduler_(now) {
     try {
       if (action === 'check') {
         if (pushMessage_(app.userId, [departureCheckMessage_(app)])) {
-          updateCells_(APPLY_SHEET, x.row, { workStatus: WORK_STATUS.DEPART_CHECKING, departCheckSentAt: now_() });
+          updateCells_(ATTEND_SHEET, x.row, { workStatus: WORK_STATUS.DEPART_CHECKING, departCheckSentAt: now_() });
         } else {
-          updateCells_(APPLY_SHEET, x.row, { departCheckSentAt: now_(), adminMemo: appendMemo_(app.adminMemo, '出発確認を送れませんでした：' + lastLineError_) });
+          updateCells_(ATTEND_SHEET, x.row, { departCheckSentAt: now_(), adminMemo: appendMemo_(app.adminMemo, '出発確認を送れませんでした：' + lastLineError_) });
           sendDepartureAlert_(app, '出発確認を LINE で送れませんでした');
         }
       } else if (action === 'alert') {
         sendDepartureAlert_(app, '出発確認を送ってから' + DEPART_ALERT_MINUTES + '分たっても返信がありません');
-        updateCells_(APPLY_SHEET, x.row, { departAlertAt: now_() });
+        updateCells_(ATTEND_SHEET, x.row, { departAlertAt: now_() });
       }
     } catch (err) {
       console.error('departure check failed', action, app.userId, err && err.stack || err);
@@ -1400,11 +1532,12 @@ function sendDepartureAlert_(app, reason) {
 
 /** 出発確認への回答（ボタン「はい」「いいえ」、または「はい」「いいえ」と文字で送ったとき） */
 function answerDeparture_(ev, userId, slotId, yes) {
+  if (!attendReady_()) return false;
   // 枠IDを振り直す前に送った出発確認のボタンでも答えられるように、今の枠IDに直す
   if (slotId) { var found = findSlot_(slotId); if (found) slotId = found.rec.slotId; }
   var result = withLock_(function () {
     var target = null;
-    readAll_(APPLY_SHEET).forEach(function (x) {
+    readAll_(ATTEND_SHEET).forEach(function (x) {
       var a = x.rec;
       if (a.userId !== userId || a.status !== APPLY_STATUS.CONFIRMED || a.workStatus !== WORK_STATUS.DEPART_CHECKING) return;
       if (slotId && a.slotId !== slotId) return;
@@ -1415,7 +1548,7 @@ function answerDeparture_(ev, userId, slotId, yes) {
     if (!target) return null;
     var fields = { departAnswer: yes ? 'はい' : 'いいえ', departAnsweredAt: now_() };
     if (yes) fields.workStatus = WORK_STATUS.DEPART_OK;
-    updateCells_(APPLY_SHEET, target._row, fields);
+    updateCells_(ATTEND_SHEET, target._row, fields);
     return target;
   });
   if (!result) return false;
@@ -1423,7 +1556,7 @@ function answerDeparture_(ev, userId, slotId, yes) {
   if (!yes) {
     try {
       sendDepartureAlert_(result, '出発確認に「いいえ」と回答がありました');
-      updateCells_(APPLY_SHEET, result._row, { departAlertAt: now_() });
+      updateCells_(ATTEND_SHEET, result._row, { departAlertAt: now_() });
     } catch (err) {
       logError_('出発確認：いいえ', userId, err);
     }
@@ -1441,14 +1574,15 @@ function onDeparturePostback_(ev, userId, params) {
 
 /** 終了確認への返信（Webhook の onText_ から）。終了報告として受け付けたら true */
 function handleEndReport_(ev, userId, text) {
+  if (!attendReady_()) return false;
   var hit = withLock_(function () {
-    var apps = readAll_(APPLY_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
+    var apps = readAll_(ATTEND_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
     var t = endReportTarget_(apps, userId, new Date());
     if (!t) return null;
     var report = t.mode === 'report' ? text : str_(t.app.endReport) + '\n' + text;
     var f = { endReport: report.slice(0, 2000) };
     if (t.mode === 'report') f.endReportAt = now_();
-    updateCells_(APPLY_SHEET, t.app._row, f);
+    updateCells_(ATTEND_SHEET, t.app._row, f);
     return t;
   });
   if (!hit) return false;
@@ -1483,12 +1617,12 @@ function workCalendar_() {
 function syncWorkCalendar_(now) {
   var cfg = getConfig_();
   if (cfg.workCalendarId.toLowerCase() === 'off') return;
-  var sh = sheet_(APPLY_SHEET);
+  var sh = sheet_(ATTEND_SHEET);
   var header = headerMap_(sh);
   if (header['勤務カレンダー予定ID'] === undefined || header['勤務カレンダーに登録した内容'] === undefined) return; // setup 前
   var cache = CacheService.getScriptCache();
   if (cache.get('wcal:all')) return;
-  var todo = readAll_(APPLY_SHEET).map(function (x) {
+  var todo = readAll_(ATTEND_SHEET).map(function (x) {
     return { row: x.row, app: x.rec, action: workCalendarAction_(x.rec, now) };
   }).filter(function (t) {
     return t.action && !cache.get('wcal:' + t.row + ':' + str_(t.app.slotId));
@@ -1514,7 +1648,7 @@ function syncWorkCalendar_(now) {
         if (old) old.deleteEvent();
       }
       if (t.action === 'delete') {
-        updateCells_(APPLY_SHEET, t.row, { workEventId: '', workEventKey: '' });
+        updateCells_(ATTEND_SHEET, t.row, { workEventId: '', workEventKey: '' });
         return;
       }
       var spec = workEventSpec_(t.app, slots[t.app.slotId], sheetUrl);
@@ -1522,7 +1656,7 @@ function syncWorkCalendar_(now) {
       var ev = spec.allDay
         ? calendar.createAllDayEvent(spec.title, spec.start, opts)
         : calendar.createEvent(spec.title, spec.start, spec.end, opts);
-      updateCells_(APPLY_SHEET, t.row, { workEventId: ev.getId(), workEventKey: workEventKey_(t.app) });
+      updateCells_(ATTEND_SHEET, t.row, { workEventId: ev.getId(), workEventKey: workEventKey_(t.app) });
     } catch (err) {
       console.error('work calendar sync failed', t.action, t.app.name, err && err.stack || err);
       logError_('勤務スタッフのカレンダー：' + t.action + ' ' + str_(t.app.name) + ' ' + str_(t.app.date) + '（1時間後にやり直します）', t.app.userId, err);

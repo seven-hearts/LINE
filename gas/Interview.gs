@@ -690,7 +690,7 @@ function runChatRemindersSafe_(now) {
   }
 }
 
-/** 案件の自動処理（「案件応募」の時間の同期・出発確認）。失敗しても面接の自動送信は止めない */
+/** 案件の自動処理（時間の同期・出勤者リストの更新・出発確認）。失敗しても面接の自動送信は止めない */
 function runJobSchedulerSafe_(now) {
   try {
     runJobScheduler_(now);

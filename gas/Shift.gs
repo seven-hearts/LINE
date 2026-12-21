@@ -487,10 +487,10 @@ function apiShiftMe_(userId, data) {
 function myConfirmedJobs_(userId, year, month) {
   try {
     var ss = spreadsheet_();
-    if (!ss.getSheetByName(APPLY_SHEET) || !ss.getSheetByName(JOB_SHEET)) return [];
+    if (!ss.getSheetByName(ATTEND_SHEET) || !ss.getSheetByName(JOB_SHEET)) return [];
     var slots = {};
     readAll_(JOB_SHEET).forEach(function (x) { if (x.rec.slotId) slots[x.rec.slotId] = x.rec; });
-    var apps = readAll_(APPLY_SHEET).map(function (x) { return x.rec; });
+    var apps = readAll_(ATTEND_SHEET).map(function (x) { return x.rec; }); // 「出勤者リスト」の確定（欠勤を除く）
     return confirmedJobsInMonth_(apps, slots, userId, year, month);
   } catch (err) {
     logError_('シフト：確定したお仕事の表示', userId, err);

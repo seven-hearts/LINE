@@ -44,7 +44,7 @@
     <label><input type="checkbox" id="includePaid"> 振込データを作った行も含める（作り直すとき）</label>
     <button id="check">内容を確認</button>
   </div>
-  <div class="hint">「案件応募」で状態が「確定」の行（欠勤を除く）を、人ごとにまとめます。所得税は日ごとに「給与額＋手当」に対して日額表の丙欄で計算し、交通費（往復）は非課税として振込額に足します。</div>
+  <div class="hint">「出勤者リスト」で状態が「確定」の行（欠勤を除く）を、人ごとにまとめます。所得税は日ごとに「給与額＋手当」に対して日額表の丙欄で計算し、交通費（往復）は非課税として振込額に足します。</div>
 
   <div id="list"></div>
 
@@ -160,7 +160,7 @@ $('create').onclick = function () {
   var payDate = fromInput($('payDate').value);
   if (!payDate) { showMsg('振込日を選んでください'); return; }
   var total = s.reduce(function (a, p) { return a + p.net; }, 0);
-  if (!confirm(s.length + '人・合計 ' + yen(total) + ' の振込データを作ります（振込日 ' + payDate + '）。\n「案件応募」に所得税と給与振込日を記録します。よろしいですか？')) return;
+  if (!confirm(s.length + '人・合計 ' + yen(total) + ' の振込データを作ります（振込日 ' + payDate + '）。\n「出勤者リスト」に所得税と給与振込日を記録します。よろしいですか？')) return;
   $('create').disabled = true;
   $('check').disabled = true;
   $('create').textContent = '作成中…';

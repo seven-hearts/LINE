@@ -16,19 +16,22 @@ var APPLY_STATUS = {
   CANCELLED: '辞退'   // 担当者が設定 → 辞退を承った連絡を自動送信
 };
 
-/** 「案件応募」で、実働時間・給与額の計算に使う列（ここを編集すると計算し直す） */
-var PAY_INPUT_LABELS = ['勤務ステータス', '勤務開始時間', '勤務終了時間', '休憩時間', '給与形態', '単価', '手当', '交通費（往復）'];
-/** 実際の勤務・給与の列（「終了予定時間」の右に並べる） */
-var APPLY_WORK_LABELS = ['勤務開始時間', '勤務終了時間', '休憩時間', '実働時間', '時間外（時間）', '深夜（時間）', '給与形態', '単価',
-  '基本給', '時間外割増', '深夜割増', '給与額', '手当', '所得税（丙欄）', '振込総額', '給与振込日'];
-/** 「案件応募」で自動で計算して書き込む列（rowPayFields_ のキー → 見出し） */
+/** 「出勤者リスト」で、実働時間・給与額・請求額の計算に使う列（ここを編集すると計算し直す） */
+var PAY_INPUT_LABELS = ['勤務ステータス', '勤務開始時間', '勤務終了時間', '休憩時間', '給与形態', '単価', '手当', '交通費（往復）', '請求額（手入力）'];
+/** 「出勤者リスト」で自動で計算して書き込む給与の列（rowPayFields_ のキー → 見出し。振込済みの行は変えない） */
 var PAY_OUTPUT_COLUMNS = [
   ['actualHours', '実働時間'], ['overtimeHours', '時間外（時間）'], ['nightHours', '深夜（時間）'],
   ['basePay', '基本給'], ['overtimePay', '時間外割増'], ['nightPay', '深夜割増'], ['pay', '給与額'],
   ['incomeTax', '所得税（丙欄）'], ['netPay', '振込総額']
 ];
+/** 「出勤者リスト」で自動で計算して書き込む請求の列（給与の振込済みでも「案件一覧」に合わせて計算し直す） */
+var BILL_OUTPUT_COLUMNS = [
+  ['billRate', '請求単価'], ['billHours', '請求時間'], ['billAuto', '請求額（自動）'], ['billExtras', '交通費・食費（請求）'], ['billTotal', '請求合計']
+];
+/** 「出勤者リスト」の状態：「案件応募」で確定でなくなった行 */
+var ATTEND_CANCELLED = '取消';
 
-/** 「案件応募」の勤務ステータス（状態の隣の列）。確定した人の当日までの進み具合 */
+/** 「出勤者リスト」の勤務ステータス（状態の隣の列）。確定した人の当日までの進み具合 */
 var WORK_STATUS = {
   DETAIL_SENT: '詳細送付済',       // 詳細連絡を送ると自動
   DEPART_TIME_OK: '出発時間確認済', // スタッフから出発時間の返信が来ると自動
@@ -388,7 +391,7 @@ function nightMinutes_(s, e) {
 }
 
 /**
- * 「案件応募」の1行 → 実働時間・時間外と深夜の時間・基本給・時間外割増・深夜割増・給与額（わからなければ ''）。
+ * 「出勤者リスト」の1行 → 実働時間・時間外と深夜の時間・基本給・時間外割増・深夜割増・給与額（わからなければ ''）。
  * 実働時間 = 勤務終了 − 勤務開始 − 休憩（日をまたぐ勤務も）。
  * 時給：基本給 = 単価 × 実働時間、時間外割増 = 単価 × 25% × 8時間を超えた時間、深夜割増 = 単価 × 25% × 22時〜5時の時間
  *   （それぞれ1円未満四捨五入。時間外で深夜の時間は両方に入るので50%増しになる）。給与額 = 3つの合計。
@@ -939,7 +942,7 @@ function parseTravelReply_(text) {
 /**
  * 返信を待っている応募（確定・勤務ステータスが詳細送付済か出発時間確認済・交通費か出発時間がまだ・日程が今日以降）を、
  * 案件・日程ごとにまとめて日程の早い順に返す（詳細連絡は日程ごとに送るので、返信も日程ごとに受け付ける）。
- * @param {Array} apps 「案件応募」の行（rowToRecord_ の形。_row にシートの行番号）
+ * @param {Array} apps 「出勤者リスト」の行（rowToRecord_ の形。_row にシートの行番号）
  */
 function travelPending_(apps, userId, now) {
   var today = ymd_(now);
@@ -1057,7 +1060,7 @@ function departureAlertMail_(app, reason, sheetUrl) {
     '出発時間：' + shortTime_(app.departure),
     '電話番号：' + (app.phone || '（未登録）'),
     '',
-    '状況を確認して、「案件応募」の勤務ステータスを「出勤」「遅刻」「連絡欠勤」「無断欠勤」などに変えてください。',
+    '状況を確認して、「出勤者リスト」の勤務ステータスを「出勤」「遅刻」「連絡欠勤」「無断欠勤」などに変えてください。',
     sheetUrl || ''
   ].join('\n');
   return { subject: subject, body: body };
@@ -1547,4 +1550,54 @@ function salesDashboardRows_(d, updatedAt) {
     line([]);
   }
   return { rows: rows, width: W, titles: titles, heads: heads, totals: totals, money: money, counts: counts, pct: pct, chart: chart };
+}
+
+// ---- 出勤者リスト（「案件応募」で確定した人） ----
+
+/** 「案件応募」と「出勤者リスト」の行を結びつけるキー：枠ID ＋ 人（LINEユーザーID。LINE 未登録の人は名前） */
+function attendKey_(a) {
+  return str_(a.slotId) + '|' + (str_(a.userId) || 'n:' + clientKey_(a.name));
+}
+
+/** 確定したときに「出勤者リスト」に入れる行（slot は「案件一覧」の行。なければ「案件応募」の値だけで作る） */
+function attendRecord_(app, slot, now) {
+  slot = slot || {};
+  var terms = staffPayTerms_(slot.staffPay) || {};
+  return {
+    name: str_(app.name), phone: str_(app.phone), status: APPLY_STATUS.CONFIRMED,
+    client: str_(slot.client || app.client), title: str_(slot.title || app.title), place: str_(slot.place || app.place),
+    date: str_(slot.date || app.date), start: normalizeTime_(slot.start || app.start), end: normalizeTime_(slot.end || app.end),
+    payUnit: terms.unit || '', payRate: terms.rate || '',
+    userId: str_(app.userId), confirmedAt: now, slotId: str_(app.slotId), caseId: str_(app.caseId || slot.caseId)
+  };
+}
+
+/**
+ * 「案件応募」に合わせて「出勤者リスト」をどう変えるか。
+ * - 確定の応募で、出勤者リストにまだない → add（新しい行）
+ * - 出勤者リストの「確定」の行で、案件応募で確定でなくなった（行が消えた・辞退・見送り・応募に戻した）→「取消」
+ * - 出勤者リストの「取消」の行が、もう一度確定になった →「確定」に戻す（入力済みの勤務時間などはそのまま）
+ * @param {Array} apps 「案件応募」の行、attends 「出勤者リスト」の行（_row にシートの行番号）、slots 枠ID → 「案件一覧」の行
+ * @return {{add: Array, update: Array<{row: number, fields: Object}>}}
+ */
+function attendanceChanges_(apps, attends, slots, now) {
+  var confirmed = {}, order = [];
+  apps.forEach(function (a) {
+    if (a.status !== APPLY_STATUS.CONFIRMED || !str_(a.slotId) || (!str_(a.userId) && !str_(a.name))) return;
+    var k = attendKey_(a);
+    if (!confirmed[k]) { confirmed[k] = a; order.push(k); }
+  });
+  var have = {};
+  var update = [];
+  attends.forEach(function (t) {
+    var k = attendKey_(t);
+    if (have[k]) return; // 同じ人・同じ枠の2行目以降はさわらない
+    have[k] = t;
+    if (confirmed[k] && t.status !== APPLY_STATUS.CONFIRMED) update.push({ row: t._row, fields: { status: APPLY_STATUS.CONFIRMED } });
+    if (!confirmed[k] && t.status === APPLY_STATUS.CONFIRMED) update.push({ row: t._row, fields: { status: ATTEND_CANCELLED } });
+  });
+  var add = order.filter(function (k) { return !have[k]; }).map(function (k) {
+    return attendRecord_(confirmed[k], slots[confirmed[k].slotId], now);
+  });
+  return { add: add, update: update };
 }

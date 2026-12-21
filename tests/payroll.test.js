@@ -152,10 +152,14 @@ test('振込日：過ぎた日・土日祝は不可', () => {
   assert.match(ctx.payDateProblem_('', today), /選んで/);
 });
 
-test('案件応募の1行：所得税（丙欄）と振込総額', () => {
-  const f = (o) => plain(ctx.rowPayFields_(Object.assign({
-    actualStart: '09:00', actualEnd: '18:00', actualBreak: 1, payUnit: '時給', payRate: 1500, workStatus: '出勤', allowance: '', fare: ''
-  }, o)));
+test('出勤者リストの1行：所得税（丙欄）と振込総額', () => {
+  const f = (o) => {
+    const r = plain(ctx.rowPayFields_(Object.assign({
+      actualStart: '09:00', actualEnd: '18:00', actualBreak: 1, payUnit: '時給', payRate: 1500, workStatus: '出勤', allowance: '', fare: ''
+    }, o)));
+    ['billRate', 'billHours', 'billAuto', 'billExtras', 'billTotal'].forEach((k) => { assert.strictEqual(r[k], ''); delete r[k]; }); // 「案件一覧」の行がなければ請求は空
+    return r;
+  };
   // 1500×8 = 12,000 → 丙欄 79円
   assert.deepStrictEqual(f({ fare: 1060 }), { actualHours: 8, overtimeHours: 0, nightHours: 0, basePay: 12000, overtimePay: 0, nightPay: 0,
     pay: 12000, incomeTax: 79, netPay: 12000 - 79 + 1060, premium: false });
@@ -179,11 +183,11 @@ test('案件応募のシート：給与を書き、割増のある行の勤務�
   for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Shift.gs', 'Jobs.gs', 'JobsApp.gs', 'Payroll.gs']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
   }
-  const labels = c.COLUMNS[c.APPLY_SHEET].map((x) => x[1]);
+  const labels = c.COLUMNS[c.ATTEND_SHEET].map((x) => x[1]);
   const header = {};
   labels.forEach((l, i) => { header[l] = i; });
   const rec = (o) => labels.map((l) => {
-    const key = c.COLUMNS[c.APPLY_SHEET].find((x) => x[1] === l)[0];
+    const key = c.COLUMNS[c.ATTEND_SHEET].find((x) => x[1] === l)[0];
     return o[key] === undefined ? '' : o[key];
   });
   const base = { actualStart: '09:00', actualEnd: '18:00', actualBreak: 1, payUnit: '時給', payRate: 1200, fare: 500 };
@@ -200,7 +204,7 @@ test('案件応募のシート：給与を書き、割増のある行の勤務�
       setBackgrounds: (v) => { bg[labels[col - 1]] = plain(v.map((x) => x[0])); }
     })
   };
-  c.writePayRows_(sheet, header, 2, values);
+  c.writePayRows_(sheet, header, 2, values, false, {});
   // 2行目：9:00〜23:00（休憩1時間で実働13時間）、時間外5時間、深夜1時間 → 1200×(13 + 0.25×5 + 0.25×1) = 17,400 → 丙欄 292円
   assert.deepStrictEqual(written['給与額'], [9600, 17400, 9600]);
   assert.deepStrictEqual(written['所得税（丙欄）'], [0, 292, '']);
@@ -215,7 +219,7 @@ test('1分ごとの給与の見直し：合っていない行だけ計算し直�
   for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Shift.gs', 'Jobs.gs', 'JobsApp.gs', 'Payroll.gs']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
   }
-  const cols = c.COLUMNS[c.APPLY_SHEET];
+  const cols = c.COLUMNS[c.ATTEND_SHEET];
   const labels = cols.map((x) => x[1]);
   const header = {};
   labels.forEach((l, i) => { header[l] = i; });
@@ -243,7 +247,7 @@ test('1分ごとの給与の見直し：合っていない行だけ計算し直�
     })
   };
   c.__sheet = sheet;
-  vm.runInContext('sheet_ = function () { return __sheet; }; headerMap_ = function () { var m = {}; COLUMNS[APPLY_SHEET].forEach(function (x, i) { m[x[1]] = i; }); return m; };', c);
+  vm.runInContext('sheet_ = function () { return __sheet; }; headerMap_ = function () { var m = {}; COLUMNS[ATTEND_SHEET].forEach(function (x, i) { m[x[1]] = i; }); return m; }; slotsById_ = function () { return {}; };', c);
   assert.strictEqual(c.syncPayRows_(), 2);
   const get = (r, key) => grid[r][labels.indexOf(cols.find((x) => x[0] === key)[1])];
   assert.strictEqual(get(2, 'actualHours'), 9);
@@ -275,4 +279,80 @@ test('給与額の内訳：基本給・時間外割増・深夜割増の合計�
     const x = w({ actualStart: s, actualEnd: e, payRate: '1,155' });
     assert.strictEqual(x.basePay + x.overtimePay + x.nightPay, x.pay, s + '〜' + e);
   }
+});
+
+test('出勤者リストの請求：自動（実際の時間）・手入力・交通費と食費・欠勤・取消', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Shift.gs', 'Jobs.gs', 'Freee.gs', 'Payroll.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const slot = { unit: '時給', unitPrice: 1600, start: '09:00', end: '18:00', transport: 660, meal: 500, notes: '' };
+  const b = (o, s) => plain(c.rowBillFields_(Object.assign({ status: '確定', workStatus: '出勤', start: '09:00', end: '18:00', actualStart: '', actualEnd: '', billManual: '' }, o), Object.assign({}, slot, s)));
+  // 勤務時間が未入力 → 予定の時間（9時間。休憩を含む）
+  assert.deepStrictEqual(b({}), { billRate: 1600, billHours: 9, billAuto: 14400, billExtras: 1160, billTotal: 15560 });
+  // 実際の時間（8:30〜18:30 = 10時間）
+  assert.deepStrictEqual(b({ actualStart: '8:30', actualEnd: '18:30' }), { billRate: 1600, billHours: 10, billAuto: 16000, billExtras: 1160, billTotal: 17160 });
+  // 保証時間（5時間保証）
+  assert.strictEqual(b({ actualStart: '9:00', actualEnd: '12:00' }, { notes: '5時間保証' }).billHours, 5);
+  // 手入力があればその金額（＋交通費・食費）
+  assert.deepStrictEqual(b({ billManual: '12,000' }), { billRate: 1600, billHours: 9, billAuto: 14400, billExtras: 1160, billTotal: 13160 });
+  // 日給
+  assert.deepStrictEqual(b({}, { unit: '日給', unitPrice: 15000, meal: '支給あり' }), { billRate: 15000, billHours: '', billAuto: 15000, billExtras: 660, billTotal: 15660 });
+  // 欠勤は0円（手入力ならその金額：キャンセル料）
+  assert.deepStrictEqual(b({ workStatus: '無断欠勤' }), { billRate: 1600, billHours: '', billAuto: 0, billExtras: 0, billTotal: 0 });
+  assert.strictEqual(b({ workStatus: '連絡欠勤', billManual: 5000 }).billTotal, 5000);
+  // 取消・「案件一覧」にない → 空
+  assert.deepStrictEqual(b({ status: '取消' }), { billRate: '', billHours: '', billAuto: '', billExtras: '', billTotal: '' });
+  assert.deepStrictEqual(plain(c.rowBillFields_({ status: '確定' }, null)), { billRate: '', billHours: '', billAuto: '', billExtras: '', billTotal: '' });
+});
+
+test('出勤者リスト：確定した人を足し、確定でなくなったら取消、また確定なら戻す', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Jobs.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const slots = { S1: { slotId: 'S1', caseId: 'C1', client: 'A社', title: '展示会', place: '会場', date: '2026/12/23', start: '9:00', end: '18:00', staffPay: '時給1,200円' } };
+  const apps = [
+    { slotId: 'S1', caseId: 'C1', userId: 'U1', name: '山田', phone: '090', status: '確定' },     // 新しく確定
+    { slotId: 'S1', caseId: 'C1', userId: 'U2', name: '佐藤', status: '辞退' },                   // 確定から辞退へ
+    { slotId: 'S1', caseId: 'C1', userId: '', name: '株式会社テスト', status: '確定' },           // LINE 未登録（取引先）
+    { slotId: 'S1', caseId: 'C1', userId: 'U4', name: '鈴木', status: '確定' },                   // 取消からまた確定
+    { slotId: 'S1', caseId: 'C1', userId: 'U5', name: '高橋', status: '応募' }                    // 応募は入れない
+  ];
+  const attends = [
+    { _row: 2, slotId: 'S1', userId: 'U2', name: '佐藤', status: '確定' },
+    { _row: 3, slotId: 'S1', userId: 'U4', name: '鈴木', status: '取消', actualStart: '9:00' },
+    { _row: 4, slotId: 'S1', userId: '', name: '株式会社 テスト', status: '確定' } // 全角・半角・空白の違いは同じ人
+  ];
+  const ch = plain(c.attendanceChanges_(apps, attends, slots, '2026/12/21 10:00:00'));
+  assert.deepStrictEqual(ch.update, [{ row: 2, fields: { status: '取消' } }, { row: 3, fields: { status: '確定' } }]);
+  assert.strictEqual(ch.add.length, 1);
+  assert.deepStrictEqual(ch.add[0], {
+    name: '山田', phone: '090', status: '確定', client: 'A社', title: '展示会', place: '会場', date: '2026/12/23', start: '09:00', end: '18:00',
+    payUnit: '時給', payRate: 1200, userId: 'U1', confirmedAt: '2026/12/21 10:00:00', slotId: 'S1', caseId: 'C1'
+  });
+  // もう一度合わせても何も変わらない
+  const after = attends.map((t) => Object.assign({}, t, ch.update.filter((u) => u.row === t._row).map((u) => u.fields)[0] || {}))
+    .concat(ch.add.map((r, i) => Object.assign({ _row: 5 + i }, r)));
+  assert.deepStrictEqual(plain(c.attendanceChanges_(apps, after, slots, 'x')), { add: [], update: [] });
+});
+
+test('freee の請求書：手入力の人は1人1行、欠勤のキャンセル料、交通費は出勤した人数で', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Jobs.gs', 'Freee.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const row = { client: 'A社', title: '展示会', role: 'ST', date: '2026/10/08', start: '09:00', end: '18:00', unit: '時給', unitPrice: 1600, headcount: 3, transport: 660, meal: '', notes: '' };
+  const res = plain(c.invoiceRowLines_(row, [
+    { name: '山田', actualStart: '9:00', actualEnd: '18:00', billManual: null, absent: false },
+    { name: '佐藤', actualStart: '', actualEnd: '', billManual: 12000, absent: false },
+    { name: '鈴木', actualStart: '', actualEnd: '', billManual: 5000, absent: true }
+  ]));
+  assert.deepStrictEqual(res.lines.map((l) => [l.description, l.quantity, l.unit_price]), [
+    ['10/8(木) 展示会（1名）', 1, 12000],
+    ['10/8(木) 展示会（1名・キャンセル）', 1, 5000],
+    ['10/8(木) 展示会 09:00〜18:00（9時間×1名）', 9, 1600],
+    ['10/8(木) 交通費（2名）', 2, 660]
+  ]);
+  assert.match(res.warnings.join('\n'), /請求額（手入力）の2名/);
 });

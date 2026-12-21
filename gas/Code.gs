@@ -100,7 +100,7 @@ function doPost(e) {
  * コードの版。コードを変えるたびに更新する。
  * checkSettings がウェブアプリ（デプロイ済み）の版と比べて、デプロイし忘れを見つける。
  */
-var APP_VERSION = '2026-12-21.6';
+var APP_VERSION = '2026-12-21.7';
 
 function doGet() {
   return json_({ ok: true, service: 'sevenhearts-staff-registration', version: APP_VERSION });
@@ -249,6 +249,7 @@ function setupIfUpdated_() {
 function onStatusEdit(e) {
   var sh = e.range.getSheet();
   if (sh.getName() === APPLY_SHEET) return onApplyEdit_(e);
+  if (sh.getName() === ATTEND_SHEET) return onAttendEdit_(e);
   if (sh.getName() === JOB_SHEET) return onJobSheetEdit_(e);
   if (sh.getName() !== REG_SHEET) return;
   var header = headerMap_(sh);

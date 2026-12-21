@@ -44,7 +44,7 @@
 </head>
 <body>
   <div id="msg" class="msg"></div>
-  <div id="empty" class="hint" style="display:none">詳細連絡を送れる案件がありません。「案件応募」で状態を「確定」にした人が対象です（日程が過ぎた案件は出ません）。</div>
+  <div id="empty" class="hint" style="display:none">詳細連絡を送れる案件がありません。「出勤者リスト」の確定の人（「案件応募」で状態を「確定」にした人）が対象です（日程が過ぎた案件は出ません）。</div>
   <div id="main" style="display:none">
     <label class="l" for="case">案件</label>
     <select id="case"></select>
@@ -83,7 +83,7 @@
     <button id="pv">プレビューを更新</button>
     <button id="send" class="primary" disabled>送る</button>
     <button onclick="google.script.host.close()">閉じる</button>
-    <span class="hint">送ったあと、交通費（往復）と出発時間の返信が「案件応募」に自動で入ります。</span>
+    <span class="hint">送ったあと、交通費（往復）と出発時間の返信が「出勤者リスト」に自動で入ります。</span>
   </div>
 
 <script>

@@ -1,7 +1,7 @@
 /**
  * 給与振込（PayPay銀行 WEB総振）。
  *
- * 「案件応募」で確定し、実際に働いた分（給与額＋手当）から所得税を日ごとに計算し、
+ * 「出勤者リスト」（確定した人）で、実際に働いた分（給与額＋手当）から所得税を日ごとに計算し、
  * 交通費（非課税）を足した振込額で、WEB総振に取り込むファイル（全銀フォーマット CSV）を作る。
  *
  * - 所得税：国税庁「給与所得の源泉徴収税額表（令和8年分）」日額表の丙欄（日雇賃金）
@@ -59,11 +59,36 @@ function heiTax_(amount) {
 }
 
 /**
- * 「案件応募」の1行の自動の列：実働時間・給与額・所得税（丙欄）・振込総額と、割増があるか。
- * 所得税はその行の（給与額＋手当）に対して丙欄で求める。振込総額 = 給与額 ＋ 手当 ＋ 交通費 − 所得税。
- * 給与額がわからないとき・手当や交通費が数字でないときは、所得税・振込総額は空
+ * 「出勤者リスト」の1行の請求（1人分。税抜）。slot は「案件一覧」の行（なければ空）。
+ * 請求単価・単位は「案件一覧」から。時給は 請求単価 × 請求時間（勤務開始〜終了。休憩を含む。未入力なら予定の時間。
+ * 「○時間保証」があればそれ以上）、日給は 請求単価。欠勤は0円。交通費・食費は「案件一覧」の1人分（欠勤は0円）。
+ * 請求合計 =（請求額（手入力）があればその金額、なければ請求額（自動））＋ 交通費・食費。取消の行は空
  */
-function rowPayFields_(app) {
+function rowBillFields_(app, slot) {
+  var f = { billRate: '', billHours: '', billAuto: '', billExtras: '', billTotal: '' };
+  if (!slot || app.status !== APPLY_STATUS.CONFIRMED) return f;
+  var rate = toNum_(slot.unitPrice);
+  var absent = ABSENT_STATUSES.indexOf(app.workStatus) >= 0;
+  var manual = str_(app.billManual) === '' ? null : toNum_(app.billManual);
+  f.billRate = rate === null ? '' : rate;
+  if (absent) f.billAuto = 0;
+  else if (rate !== null && slot.unit === '時給') {
+    var actual = spanHours_(app.actualStart, app.actualEnd) !== null;
+    var hours = invoiceHours_(slot, actual ? app.actualStart : (app.start || slot.start), actual ? app.actualEnd : (app.end || slot.end));
+    if (hours !== null) { f.billHours = hours; f.billAuto = Math.round(rate * hours); }
+  } else if (rate !== null && slot.unit === '日給') f.billAuto = rate;
+  f.billExtras = absent ? 0 : (toNum_(slot.transport) || 0) + (toNum_(slot.meal) || 0);
+  var main = manual !== null ? manual : f.billAuto;
+  if (main !== '') f.billTotal = Math.round(main) + f.billExtras;
+  return f;
+}
+
+/**
+ * 「出勤者リスト」の1行の自動の列：実働時間・給与額・所得税（丙欄）・振込総額・請求と、割増があるか。
+ * 所得税はその行の（給与額＋手当）に対して丙欄で求める。振込総額 = 給与額 ＋ 手当 ＋ 交通費 − 所得税。
+ * 給与額がわからないとき・手当や交通費が数字でないときは、所得税・振込総額は空。slot は「案件一覧」の行（請求に使う）
+ */
+function rowPayFields_(app, slot) {
   var w = workPay_(app);
   var known = w.actualHours !== '';
   var f = {
@@ -71,6 +96,8 @@ function rowPayFields_(app) {
     basePay: w.basePay, overtimePay: w.overtimePay, nightPay: w.nightPay, pay: w.pay,
     incomeTax: '', netPay: '', premium: hasPremium_(w)
   };
+  var bill = rowBillFields_(app, slot);
+  Object.keys(bill).forEach(function (k) { f[k] = bill[k]; });
   var allowance = str_(app.allowance) === '' ? 0 : toNum_(app.allowance);
   var fare = str_(app.fare) === '' ? 0 : toNum_(app.fare);
   if (w.pay === '' || allowance === null || fare === null) return f;
@@ -129,7 +156,7 @@ function dayKey_(v) {
 }
 
 /**
- * 振込の対象にする「案件応募」の行：状態が「確定」、欠勤でない、日程が from〜to（「2026/10/01」など）。
+ * 振込の対象にする「出勤者リスト」の行：状態が「確定」、欠勤でない、日程が from〜to（「2026/10/01」など）。
  * includePaid でなければ、給与振込日が入っている行（振込データを作った行）は除く。
  */
 function payrollTargetRows_(apps, from, to, includePaid) {
@@ -170,7 +197,7 @@ function payrollAccount_(onb) {
 }
 
 /**
- * 1人分の振込額。rows は「案件応募」の行（_row 付き）、onb は「労務情報」の行。
+ * 1人分の振込額。rows は「出勤者リスト」の行（_row 付き）、onb は「労務情報」の行。
  * 所得税は日ごと（その日の給与額＋手当）に丙欄で計算する。交通費は非課税で、税の計算に含めない。
  */
 function payrollPerson_(rows, onb) {
@@ -184,7 +211,7 @@ function payrollPerson_(rows, onb) {
     if (allowance !== null) allowance = Math.round(allowance);
     if (fare !== null) fare = Math.round(fare);
     var label = ymd_(parseYmd_(a.date)) + ' ' + str_(a.title);
-    if (pay === null) problems.push(label + '：給与額がありません（「案件応募」に勤務開始・終了時間を入れてください）');
+    if (pay === null) problems.push(label + '：給与額がありません（「出勤者リスト」に勤務開始・終了時間を入れてください）');
     if (allowance === null) problems.push(label + '：手当「' + str_(a.allowance) + '」が数字ではありません');
     if (fare === null) problems.push(label + '：交通費（往復）「' + str_(a.fare) + '」が数字ではありません（「1,200」のように金額だけにしてください）');
     if (str_(a.fare) === '') warnings.push(label + '：交通費（往復）が空です（0円で計算します）');
@@ -217,7 +244,7 @@ function payrollPerson_(rows, onb) {
 }
 
 /**
- * 振込の一覧。apps は「案件応募」の行（_row 付き）、onbByUser は LINEユーザーID → 「労務情報」の行。
+ * 振込の一覧。apps は「出勤者リスト」の行（_row 付き）、onbByUser は LINEユーザーID → 「労務情報」の行。
  * 人ごと（LINEユーザーID。LINE 未登録の人は氏名）にまとめる。
  */
 function buildPayroll_(apps, onbByUser, from, to, includePaid) {
@@ -294,16 +321,11 @@ function showPayroll() {
   SpreadsheetApp.getUi().showModalDialog(html, '給与の振込データを作る（PayPay銀行 WEB総振）');
 }
 
-/** 「案件応募」に「所得税（丙欄）」「給与振込日」の列がなければ足す */
+/** 「出勤者リスト」がなければ作る（「案件応募」で確定した人を移す） */
 function ensurePayrollColumns_() {
   var ss = spreadsheet_();
-  var sh = ss.getSheetByName(APPLY_SHEET);
-  var h = headerMap_(sh);
-  if (h['所得税（丙欄）'] === undefined || h['給与振込日'] === undefined) {
-    migrateApplyColumns_(sh);
-    ensureSheet_(ss, APPLY_SHEET);
-    reorderColumns_(sh, APPLY_SHEET);
-  }
+  var sh = ss.getSheetByName(ATTEND_SHEET);
+  if (!sh || headerMap_(sh)['給与振込日'] === undefined) setupJobSheets_(ss);
 }
 
 function payrollProps_() {
@@ -328,7 +350,7 @@ function payrollData_(req) {
   var from = parseYmd_(req && req.from), to = parseYmd_(req && req.to);
   if (!from || !to) throw new UserError('対象の勤務日（いつから・いつまで）を入れてください');
   if (from > to) throw new UserError('対象の勤務日の「いつから」が「いつまで」より後になっています');
-  var apps = readAll_(APPLY_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
+  var apps = readAll_(ATTEND_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
   var onbByUser = {};
   readAll_(ONB_SHEET).forEach(function (x) { if (x.rec.userId) onbByUser[x.rec.userId] = x.rec; });
   return buildPayroll_(apps, onbByUser, ymd_(from), ymd_(to), !!req.includePaid);
@@ -354,7 +376,7 @@ function payrollPreview(req) {
 
 /**
  * 選んだ人の振込データを作る。シートを読み直して計算し、
- * 「案件応募」に所得税と給与振込日を、シート「給与振込」に1人1行を記録して、Shift_JIS の CSV を返す。
+ * 「出勤者リスト」に所得税と給与振込日を、シート「給与振込」に1人1行を記録して、Shift_JIS の CSV を返す。
  */
 function payrollCreate(req) {
   var source = payrollSource_(req || {});
@@ -384,7 +406,7 @@ function payrollCreate(req) {
           // 同じ日に2件あるときは、その日の所得税を1件目に入れる
           var tax = i === 0 ? d.tax : 0;
           var net = Math.round(toNum_(a.pay)) + Math.round(toNum_(a.allowance) || 0) + Math.round(toNum_(a.fare) || 0) - tax;
-          updateCells_(APPLY_SHEET, a._row, { incomeTax: tax, netPay: net, paidOn: payDate });
+          updateCells_(ATTEND_SHEET, a._row, { incomeTax: tax, netPay: net, paidOn: payDate });
         });
       });
     });

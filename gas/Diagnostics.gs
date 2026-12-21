@@ -66,7 +66,7 @@ function checkSettings() {
   // 4. シート・トリガー
   try {
     var ss = SpreadsheetApp.openById(props.SPREADSHEET_ID);
-    [REG_SHEET, ONB_SHEET, CHAT_SHEET, JOB_SHEET, APPLY_SHEET, IMPORT_SHEET, SHIFT_SHEET, MANUAL_LOG_SHEET].forEach(function (name) {
+    [REG_SHEET, ONB_SHEET, CHAT_SHEET, JOB_SHEET, APPLY_SHEET, ATTEND_SHEET, IMPORT_SHEET, SHIFT_SHEET, MANUAL_LOG_SHEET].forEach(function (name) {
       var sh = ss.getSheetByName(name);
       if (!sh) return ng('シート「' + name + '」がありません。setup を実行してください');
       var header = headerMap_(sh);

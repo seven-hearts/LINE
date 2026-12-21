@@ -3,7 +3,7 @@
  *
  * - メニュー「freee に請求書を作る」→ 月を選ぶ → 取引先・タイトルごとの内容を確認 → freee に「送付待ち」の請求書を作成
  * - 請求額 = 単価 × 時間（開始〜終了。休憩時間を含む）× 人数。日給は 単価 × 人数
- *   「案件応募」に確定した人がいる枠は、その人たちの実際の勤務開始〜終了時間（未入力の人は予定の時間）と人数で計算する
+ *   「出勤者リスト」に確定の人がいる枠は、その人たちの実際の勤務開始〜終了時間（未入力の人は予定の時間）と人数で計算する
  * - 交通費・食費は、明細に別の行で入れる（1人あたりの金額 × 人数）
  * - 末締め。支払期日は取引先ごとの決まり（PAYMENT_TERMS）
  * - 作成した行は「請求書」を「発行済」にし、「freee請求書番号」を入れる（二重に作らない）
@@ -76,16 +76,20 @@ function round3_(n) {
 
 /**
  * 1行（1日・1時間帯）→ 請求書の明細。足りない情報があれば problem に理由を入れる（推測しない）。
- * @param {Array=} workers 「案件応募」で確定した人（欠勤を除く）。undefined なら、シートの人数と予定の時間で計算する
+ * @param {Array=} workers 「出勤者リスト」で確定した人（欠勤を除く。欠勤でも請求額（手入力）があれば入る）。
+ *   undefined なら、シートの人数と予定の時間で計算する。請求額（手入力）がある人は、その金額を1人1行で請求する
  * @return {{lines: Array, problem: string, warnings: Array<string>}}
  */
 function invoiceRowLines_(row, workers) {
   var d = parseYmd_(row.date);
-  var n = workers ? workers.length : toNum_(row.headcount);
+  var manual = (workers || []).filter(function (w) { return isNum_(w.billManual); });
+  var present = (workers || []).filter(function (w) { return !w.absent; }); // 交通費・食費はこの人数で請求する
+  workers = workers ? workers.filter(function (w) { return !isNum_(w.billManual); }) : workers;
+  var n = workers ? workers.length + manual.length : toNum_(row.headcount);
   var warnings = [];
   var sheetN = toNum_(row.headcount);
   if (workers && sheetN !== null && sheetN !== n) {
-    warnings.push('案件応募で出勤（確定）の' + n + '名で計算しています（案件一覧の人数は' + sheetN + '名）');
+    warnings.push('出勤者リストで確定の' + n + '名で計算しています（案件一覧の人数は' + sheetN + '名）');
   }
   var price = toNum_(row.unitPrice);
   var missing = [];
@@ -104,7 +108,14 @@ function invoiceRowLines_(row, workers) {
   var date = d.getFullYear() + '-' + pad2_(d.getMonth() + 1) + '-' + pad2_(d.getDate());
   var title = str_(row.title) + (row.role && row.role !== DEFAULT_ROLE ? '（' + row.role + '）' : '');
   var lines = [];
-  if (wh) {
+  // 請求額（手入力）の人：1人1行でその金額（欠勤のキャンセル料など）
+  manual.forEach(function (w) {
+    lines.push({ description: day + ' ' + title + '（1名' + (w.absent ? '・キャンセル' : '') + '）', sales_date: date, quantity: 1, unit: '式', unit_price: w.billManual });
+  });
+  if (manual.length) warnings.push('請求額（手入力）の' + manual.length + '名は、その金額で請求します：' + manual.map(function (w) { return w.name || '（名前なし）'; }).join('、'));
+  if (workers && !workers.length) {
+    // 自動で計算する人がいない（全員が手入力）
+  } else if (wh) {
     // 同じ時間で働いた人をまとめ、時間ごとに1行（開始時間の早い順）
     var groups = [];
     wh.hours.forEach(function (h, i) {
@@ -125,12 +136,15 @@ function invoiceRowLines_(row, workers) {
       sales_date: date, quantity: round3_(hours * n), unit: '時間', unit_price: price
     });
   } else {
-    lines.push({ description: day + ' ' + title, sales_date: date, quantity: n, unit: '名', unit_price: price });
+    var nDay = workers ? workers.length : n;
+    lines.push({ description: day + ' ' + title, sales_date: date, quantity: nDay, unit: '名', unit_price: price });
   }
+  // 交通費・食費は出勤した人数で（欠勤の人には付けない）
+  var nx = workers ? present.length : n;
   var transport = toNum_(row.transport);
-  if (transport) lines.push({ description: day + ' 交通費（' + n + '名）', sales_date: date, quantity: n, unit: '名', unit_price: transport });
+  if (transport && nx) lines.push({ description: day + ' 交通費（' + nx + '名）', sales_date: date, quantity: nx, unit: '名', unit_price: transport });
   var meal = toNum_(row.meal);
-  if (meal) lines.push({ description: day + ' 食費（' + n + '名）', sales_date: date, quantity: n, unit: '名', unit_price: meal });
+  if (meal && nx) lines.push({ description: day + ' 食費（' + nx + '名）', sales_date: date, quantity: nx, unit: '名', unit_price: meal });
   return { lines: lines, problem: '', warnings: warnings };
 }
 
@@ -309,15 +323,21 @@ function showFreeeInvoice() {
   SpreadsheetApp.getUi().showModalDialog(html, 'freee に請求書を作る');
 }
 
-/** 「案件一覧」の行と、実際に働いた人（枠IDごと。「案件応募」で確定し、欠勤でない人） */
+/**
+ * 「案件一覧」の行と、請求する人（枠IDごと。「出勤者リスト」で確定の人）。
+ * 欠勤の人は、請求額（手入力）があるときだけ入れる（キャンセル料など）
+ */
 function invoiceSource_() {
   var rows = readAll_(JOB_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
   var workers = {};
-  readAll_(APPLY_SHEET).forEach(function (x) {
+  readAll_(ATTEND_SHEET).forEach(function (x) {
     var a = x.rec;
     if (a.status !== APPLY_STATUS.CONFIRMED || !a.slotId) return;
     if (!workers[a.slotId]) workers[a.slotId] = [];
-    if (ABSENT_STATUSES.indexOf(a.workStatus) < 0) workers[a.slotId].push({ name: a.name, actualStart: a.actualStart, actualEnd: a.actualEnd });
+    var manual = str_(a.billManual) === '' ? null : toNum_(a.billManual);
+    var absent = ABSENT_STATUSES.indexOf(a.workStatus) >= 0;
+    if (absent && manual === null) return;
+    workers[a.slotId].push({ name: a.name, actualStart: a.actualStart, actualEnd: a.actualEnd, billManual: manual, absent: absent });
   });
   return { rows: rows, workers: workers };
 }
