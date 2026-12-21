@@ -346,6 +346,17 @@ function validateRegistration(input, today, opts) {
  * 書類提出フォーム（採用後）の検証。画像はデータURLのまま images に分けて返す。
  * @return {{record: Object, images: Object}}
  */
+/** 面接の希望日時の修正フォーム：第1希望は必須、第2〜第4は任意 */
+function validateInterviewChange(input, today) {
+  var v = new Validator_(input || {});
+  var r = {};
+  INTERVIEW_KEYS.forEach(function (key, i) {
+    r[key] = v.datetime(key, { today: today, optional: i > 0, stepMinutes: 30, minLeadMinutes: 60 });
+  });
+  v.throwIfErrors();
+  return r;
+}
+
 function validateOnboarding(input, today) {
   today = today || new Date();
   var v = new Validator_(input);

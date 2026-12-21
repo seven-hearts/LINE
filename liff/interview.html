@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>面接日時の修正｜セブンハーツ</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header>
+    <img class="logo" src="img/logo.png" alt="SEVEN HEARTS">
+    <h1>面接日時の修正</h1>
+    <p>ご都合のよい日時を選び直してください</p>
+  </header>
+
+  <main>
+    <div id="screen-loading" data-screen class="center">
+      <div class="spinner"></div>
+      <p>読み込み中…</p>
+    </div>
+
+    <div id="screen-error" data-screen class="center" hidden>
+      <div class="big-icon">!</div>
+      <h2>ご案内</h2>
+      <p id="error-message"></p>
+    </div>
+
+    <div id="screen-done" data-screen class="center" hidden>
+      <div class="big-icon">♥</div>
+      <h2>ご希望日時を受け付けました</h2>
+      <p>担当者が調整のうえ、改めてLINEでご連絡します。少々お待ちください。</p>
+      <button type="button" class="primary" id="close-button">閉じる</button>
+    </div>
+
+    <form id="screen-form" data-screen hidden novalidate>
+      <p class="notice" id="current-notice" hidden></p>
+
+      <section class="card">
+        <h2>面接のご希望日時</h2>
+        <p class="hint" style="margin:0 0 12px">9:00〜22:00の間で、30分単位・現在時刻の1時間後以降で選べます。第4希望まで選べます。候補が多いほど早く日程が決まります。送信すると、担当者が調整のうえ、改めてLINEでご連絡します。</p>
+        <div class="field" data-field="interview1">
+          <div class="label">第1希望<span class="req">必須</span></div>
+          <div class="row">
+            <select name="interview1Date" aria-label="第1希望の日付" required data-message="日付を選んでください"><option value="">日付</option></select>
+            <select name="interview1Time" aria-label="第1希望の時刻" required data-message="時刻を選んでください"><option value="">時刻</option></select>
+          </div>
+          <input type="hidden" name="interview1">
+        </div>
+        <div class="field" data-field="interview2">
+          <div class="label">第2希望<span class="opt">任意</span></div>
+          <div class="row">
+            <select name="interview2Date" aria-label="第2希望の日付"><option value="">日付</option></select>
+            <select name="interview2Time" aria-label="第2希望の時刻"><option value="">時刻</option></select>
+          </div>
+          <input type="hidden" name="interview2">
+        </div>
+        <div class="field" data-field="interview3">
+          <div class="label">第3希望<span class="opt">任意</span></div>
+          <div class="row">
+            <select name="interview3Date" aria-label="第3希望の日付"><option value="">日付</option></select>
+            <select name="interview3Time" aria-label="第3希望の時刻"><option value="">時刻</option></select>
+          </div>
+          <input type="hidden" name="interview3">
+        </div>
+        <div class="field" data-field="interview4">
+          <div class="label">第4希望<span class="opt">任意</span></div>
+          <div class="row">
+            <select name="interview4Date" aria-label="第4希望の日付"><option value="">日付</option></select>
+            <select name="interview4Time" aria-label="第4希望の時刻"><option value="">時刻</option></select>
+          </div>
+          <input type="hidden" name="interview4">
+        </div>
+      </section>
+
+      <button type="submit" class="primary" id="submit-button">送信する</button>
+    </form>
+  </main>
+
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/interview.js"></script>
+</body>
+</html>

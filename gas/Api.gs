@@ -34,6 +34,8 @@ function handleApi_(body) {
       case 'onboarding': return apiOnboarding_(userId, data);
       case 'shiftMe': return apiShiftMe_(userId, data);
       case 'shift': return apiShift_(userId, data);
+      case 'interviewMe': return apiInterviewMe_(userId);
+      case 'interview': return apiInterview_(userId, data);
     }
     return { ok: false, error: '不明な操作です' };
   } catch (err) {
@@ -238,4 +240,50 @@ function saveImageFile_(folder, name, dataUrl) {
 
 function saveImage_(folder, name, dataUrl) {
   return saveImageFile_(folder, name, dataUrl).getUrl();
+}
+
+// ---- 面接の希望日時の修正フォーム（interview.html） ----
+
+function interviewChangeRecord_(userId) {
+  var rec = readRecord_(REG_SHEET, userId);
+  if (!rec || INTERVIEW_CHANGE_ALLOWED.indexOf(rec.status) < 0) {
+    throw new UserError('面接日時の修正は受け付けていません。ご不明な点は、このトークでお問い合わせください。');
+  }
+  return rec;
+}
+
+/** フォームの初期表示：名前・いまの面接日時 */
+function apiInterviewMe_(userId) {
+  var rec = interviewChangeRecord_(userId);
+  return {
+    ok: true,
+    name: fullName_(rec),
+    status: rec.status,
+    interviewAt: rec.status === STATUS.INTERVIEW_FIXED ? str_(rec.interviewAt) : ''
+  };
+}
+
+/**
+ * 新しい希望日時を保存して「日程再調整」にする（面接確定の予定はカレンダーから消える）。
+ * 担当者は希望日時を見て「書類通過」（候補を送る）か「面接確定」にする
+ */
+function apiInterview_(userId, data) {
+  var rec = interviewChangeRecord_(userId);
+  var r = validateInterviewChange(data, new Date());
+  var times = INTERVIEW_KEYS.map(function (k) { return r[k]; }).filter(Boolean);
+  var before = rec.status === STATUS.INTERVIEW_FIXED && rec.interviewAt ? '（確定していた日時：' + rec.interviewAt + '）' : '';
+  var fields = {
+    status: STATUS.RESCHEDULE, statusChangedAt: now_(), updatedAt: now_(),
+    adminMemo: appendMemo_(rec.adminMemo, '面接の希望日時を修正' + before + '：' + times.join('、'))
+  };
+  INTERVIEW_KEYS.forEach(function (k, i) {
+    fields[k] = r[k];
+    fields['offer' + (i + 1)] = false; // 新しい希望をすべて候補に送れるよう、チェックを外す
+  });
+  writeRecord_(REG_SHEET, userId, fields);
+  pushMessage_(userId, [textMessage_(fullName_(rec) + ' さん\n\n面接のご希望日時を受け付けました。\n' +
+    times.map(function (t, i) { return '第' + (i + 1) + '希望：' + t; }).join('\n') +
+    '\n\n担当者が調整のうえ、改めてご連絡しますので、少々お待ちください。')]);
+  notifyAdmin_('面接の希望日時の修正' + before, fullName_(rec));
+  return { ok: true };
 }

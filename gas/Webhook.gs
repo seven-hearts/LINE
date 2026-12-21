@@ -99,6 +99,11 @@ function onText_(ev, userId, text) {
     replyMessage_(ev.replyToken, [manualButton_(isStaffMenuTarget_(rec))]);
     return;
   }
+  // 面接の調整中・確定・不参加の人が「変更」と送ったら、面接の希望日時の修正フォーム
+  if (rec && INTERVIEW_CHANGE_ALLOWED.indexOf(rec.status) >= 0 && /変更/.test(text)) {
+    replyMessage_(ev.replyToken, [interviewChangeButton_()]);
+    return;
+  }
   // 面接不参加の人からのメッセージ（別日程の希望など）は担当者にメールで知らせる（同じ人は1時間に1回まで）
   if (rec && rec.status === STATUS.NO_SHOW) {
     var cache = CacheService.getScriptCache();

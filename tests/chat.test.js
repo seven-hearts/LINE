@@ -190,3 +190,53 @@ test('トークのキーワード：登録済みの人は「応募」では登�
   vm.runInContext('__rec = null;', c);
   assert.deepStrictEqual(say('応募'), ['startChat']);
 });
+
+test('トークのキーワード：面接の調整中・確定・再調整・不参加の人が「変更」と送ると面接日時の修正フォーム', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Chat.gs', 'Webhook.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const sent = [];
+  c.__sent = sent;
+  vm.runInContext(`
+    __rec = null;
+    loadChat_ = function () { return null; };
+    handleDepartureText_ = function () { return false; };
+    handleEndReport_ = function () { return false; };
+    handleTravelReply_ = function () { return false; };
+    readRecord_ = function () { return __rec; };
+    registerButton_ = function () { return { type: 'register' }; };
+    interviewChangeButton_ = function () { return { type: 'interview' }; };
+    notifyAdmin_ = function () { __sent.push('mail'); };
+    CacheService = { getScriptCache: function () { return { get: function () { return null; }, put: function () {} }; } };
+    replyMessage_ = function (t, m) { __sent.push(m[0].type); };
+    startChat_ = function () { __sent.push('startChat'); };
+  `, c);
+  const say = (status, text) => {
+    vm.runInContext(`__rec = { userId: 'U1', status: '${status}', lastName: '山田', firstName: '花子' };`, c);
+    sent.length = 0; c.onText_({ replyToken: 'r' }, 'U1', text); return sent.slice();
+  };
+  for (const s of ['面接確定', '面接日程調整中', '日程再調整', '面接不参加']) {
+    assert.deepStrictEqual(say(s, '変更'), ['interview'], s);
+    assert.deepStrictEqual(say(s, '面接の日時を変更したいです'), ['interview'], s);
+  }
+  // ほかの状態は今までどおり登録内容の変更フォーム
+  assert.deepStrictEqual(say('仮登録', '変更'), ['register']);
+  assert.deepStrictEqual(say('稼働可', '変更'), ['register']);
+  // 「登録」は今までどおり
+  assert.deepStrictEqual(say('面接確定', '登録内容を見たい'), ['register']);
+});
+
+test('面接日時の修正フォームの入力チェック', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const today = new Date(2026, 11, 21, 10, 0);
+  const r = c.validateInterviewChange({ interview1: '2026-12-23T14:00', interview2: '2026-12-24T09:30' }, today);
+  assert.strictEqual(r.interview1, '2026/12/23(水) 14:00');
+  assert.strictEqual(r.interview2, '2026/12/24(木) 09:30');
+  assert.strictEqual(r.interview3, '');
+  assert.throws(() => c.validateInterviewChange({}, today), (e) => !!e.errors.interview1);
+  assert.throws(() => c.validateInterviewChange({ interview1: '2026-12-23T14:15' }, today), (e) => /30分/.test(e.errors.interview1));
+});

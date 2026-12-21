@@ -132,6 +132,15 @@ function registerButton_(text) {
   return buttonMessage_(text || 'こちらからスタッフ登録ができます（約3分）', 'スタッフ登録をする', registerUrl_());
 }
 
+function interviewChangeUrl_() {
+  return registerUrl_() + '/interview.html';
+}
+
+function interviewChangeButton_() {
+  return buttonMessage_('面接のご希望日時は、こちらから修正できます。送信後、担当者が日程を調整してご連絡します。',
+    '面接日時を修正する', interviewChangeUrl_());
+}
+
 function onboardingButton_() {
   return buttonMessage_(
     '書類提出フォームから、本人確認書類・給与振込口座・緊急連絡先をご提出ください。',
