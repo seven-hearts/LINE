@@ -100,7 +100,7 @@ function doPost(e) {
  * コードの版。コードを変えるたびに更新する。
  * checkSettings がウェブアプリ（デプロイ済み）の版と比べて、デプロイし忘れを見つける。
  */
-var APP_VERSION = '2026-12-21.16';
+var APP_VERSION = '2026-12-21.17';
 
 function doGet() {
   return json_({ ok: true, service: 'sevenhearts-staff-registration', version: APP_VERSION });
@@ -280,6 +280,10 @@ function onStatusEdit(e) {
           break;
         case STATUS.INTERVIEW_FIXED:
           sendInterviewFixedByAdmin_(rec);
+          break;
+        case STATUS.RESCHEDULE:
+          // 面接を再設定する：前回の「候補に送る」のチェックを外す
+          writeRecord_(REG_SHEET, rec.userId, offerResetFields_());
           break;
         case STATUS.HIRED:
           var sent = pushMessage_(rec.userId, [

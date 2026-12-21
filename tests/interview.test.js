@@ -38,7 +38,9 @@ test('面接確定：当日9時にリマインド、時刻になったら通話�
   assert.deepStrictEqual(actions(r, at(2026, 10, 11, 20, 0)), []);
   assert.deepStrictEqual(actions(r, at(2026, 10, 12, 8, 59)), []);
   assert.deepStrictEqual(actions(r, at(2026, 10, 12, 9, 0)), ['reminder']);
-  assert.deepStrictEqual(actions(Object.assign({ reminderSentAt: 'x' }, r), at(2026, 10, 12, 13, 59)), []);
+  // 参加用のボタンは開始の5分前に送る
+  assert.deepStrictEqual(actions(Object.assign({ reminderSentAt: 'x' }, r), at(2026, 10, 12, 13, 54)), []);
+  assert.deepStrictEqual(actions(Object.assign({ reminderSentAt: 'x' }, r), at(2026, 10, 12, 13, 55)), ['call']);
   assert.deepStrictEqual(actions(Object.assign({ reminderSentAt: 'x' }, r), at(2026, 10, 12, 14, 0)), ['call']);
   assert.deepStrictEqual(actions(Object.assign({ reminderSentAt: 'x', callSentAt: 'x' }, r), at(2026, 10, 12, 14, 1)), []);
   // 1時間以上過ぎたら送らない（トリガー停止後の再開などで古い案内を送らないため）
@@ -475,7 +477,7 @@ test('Google Meet の案内：iPhone はアプリなしで参加でき、Android
   assert.match(guide, /iPhone の方：準備は不要です。ボタンを押すと、アプリがなくてもそのまま参加できます/);
   assert.match(guide, /Android の方：「Google Meet」アプリ（無料）を、前日までに入れておいてください/);
   assert.match(guide, /Googleアカウントがなくても参加できます/);
-  assert.match(guide, /面接の時間になると、このトークに「Google Meet に参加する」ボタンが届きます/);
+  assert.match(guide, /面接の5分前に、このトークに「Google Meet に参加する」ボタンが届きます/);
   assert.doesNotMatch(guide, /スマホに「Google Meet」アプリを入れておいてください/);
 });
 
@@ -606,16 +608,34 @@ test('新しい版になったら、1分ごとの自動処理で setup を1回�
   assert.strictEqual(runs, 2);
 });
 
-test('当日のリマインド：文面と3つのボタン', () => {
+test('当日のリマインド：これまでの文面のテイストで、日時と3つのボタン', () => {
   const r = rec({ interviewAt: '2026/12/23(水) 15:00' });
   const m = ctx.reminderMessages_(r, 'meet', 20);
-  assert.strictEqual(m[0].text, '【本日のオンライン面接について】\n\n山田 花子さん、こんにちは😊\n\nSEVEN HEARTS採用担当です！\n\n' +
-    '本日のオンライン面接のリマインドです！\n\n📅 12月23日（水）\n🕐 15:00〜15:20\n📱 Google Meet\n\nスマホから参加OKです！\n\n本日のご予定はいかがでしょうか？');
-  assert.strictEqual(m[1].template.text, '下記から選択をお願いします👇');
+  assert.match(m[0].text, /^山田 花子 様\n\n本日は面接の日です。よろしくお願いいたします。\n\n📅 12月23日（水） 15:00〜15:20\n📹 Google Meet/);
+  assert.match(m[0].text, /面接の5分前に、このトークに「Google Meet に参加する」ボタンをお送りします/);
+  assert.match(m[0].text, /本日のご予定について、下のボタンからお知らせください。$/);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(m[1].template.actions.map((a) => [a.label, a.data]))),
-    [['🟢 予定通り参加する', 'iv=day&a=ok'], ['🟡 日程を変更したい', 'iv=day&a=change'], ['🔴 キャンセルしたい', 'iv=day&a=cancel']]);
-  m[1].template.actions.forEach((a) => assert.ok(a.label.length <= 20));
-  assert.match(ctx.reminderText_(r, 'line', 30), /🕐 15:00〜15:30\n📱 LINEビデオ通話/);
+    [['予定通り参加する', 'iv=day&a=ok'], ['日程を変更したい', 'iv=day&a=change'], ['キャンセルしたい', 'iv=day&a=cancel']]);
+  assert.match(ctx.reminderText_(r, 'line', 30), /📅 12月23日（水） 15:00〜15:30\n📹 LINEのビデオ通話/);
+});
+
+test('面接が決まったら「カレンダーに登録する」リンク', () => {
+  const at = new Date(2026, 11, 23, 15, 0);
+  const url = ctx.calendarAddUrl_(rec({}), at, 20, 'meet');
+  assert.match(url, /^https:\/\/calendar\.google\.com\/calendar\/render\?action=TEMPLATE/);
+  assert.match(url, /&dates=20261223T150000\/20261223T152000&ctz=Asia%2FTokyo/);
+  const b = ctx.calendarAddButton_(rec({}), at, 20, 'meet');
+  assert.strictEqual(b.template.actions[0].label, 'カレンダーに登録する');
+  assert.ok(b.template.text.length <= 160);
+});
+
+test('書類通過のまま送られていない人は、数分たったら送り直す', () => {
+  const now = new Date(2026, 11, 22, 10, 0);
+  assert.strictEqual(ctx.offerRetryDue_({ status: S.DOC_PASSED, statusChangedAt: '' }, now), true);
+  assert.strictEqual(ctx.offerRetryDue_({ status: S.DOC_PASSED, statusChangedAt: '2026/12/22 09:59:00' }, now), false);
+  assert.strictEqual(ctx.offerRetryDue_({ status: S.DOC_PASSED, statusChangedAt: '2026/12/22 09:57:00' }, now), true);
+  assert.strictEqual(ctx.offerRetryDue_({ status: S.INTERVIEW_OFFERED, statusChangedAt: '' }, now), false);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.offerResetFields_())), { offer1: false, offer2: false, offer3: false, offer4: false });
 });
 
 test('当日のリマインドのボタン：参加・日程変更・キャンセル', () => {

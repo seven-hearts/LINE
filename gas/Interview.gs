@@ -5,7 +5,7 @@
  * - 「書類通過」→ 応募者の希望日時から面接候補をボタンで送る（onStatusEdit から）
  * - 応募者がボタンで日時を選ぶ → 「面接確定」＋ 面接の受け方を返信（Webhook の postback）
  * - Google Meet：カレンダーの予定に Meet の会議を付け、URLを「Google Meet URL」列に書く（runScheduler）
- * - 面接当日の朝9時にリマインド、面接の時刻に参加用のボタンを送る（runScheduler：1分ごと）
+ * - 面接当日の朝9時にリマインド、面接の5分前に参加用のボタンを送る（runScheduler：1分ごと）
  * - 「書類落選」→ すぐに不採用通知を送る（onStatusEdit から。送れなかった場合は runScheduler が送り直す）
  * - 「不採用」（面接後）→ 翌日の午前10時に不採用通知を送る（runScheduler）
  *
@@ -17,6 +17,7 @@
 var REMINDER_HOUR = 9;          // 面接当日のリマインド
 var REJECT_NOTICE_HOUR = 10;    // 面接後の不採用通知（翌日のこの時刻）
 var INTERVIEW_LENGTH = '20〜30分程度'; // 応募者への案内に書く面接の長さ
+var CALL_LEAD_MINUTES = 5;     // 面接の何分前に参加用のボタン（Google Meet・ビデオ通話）を送るか
 var CALL_WINDOW_MINUTES = 60;   // 面接時刻を過ぎてもこの時間内なら通話ボタンを送る（停止などで遅れた場合）
 var BRAND_BROWN = '#381E19';
 
@@ -94,8 +95,8 @@ function callGuideText_(method) {
   if (isMeet_(method)) return meetGuideText_();
   return '面接は、LINEのビデオ通話で行います（' + INTERVIEW_LENGTH + '）。\n\n' +
     '【当日の流れ】\n' +
-    '① 面接の時間になると、このトークに「📹 ビデオ通話する」ボタンが届きます\n' +
-    '② ボタンをタップし、「ビデオ通話」で発信してください\n' +
+    '① 面接の' + CALL_LEAD_MINUTES + '分前に、このトークに「📹 ビデオ通話する」ボタンが届きます\n' +
+    '② 面接の時間になったらボタンをタップし、「ビデオ通話」で発信してください\n' +
     '　（音声だけでつながった場合は、通話画面のカメラボタンでビデオに切り替えてください）\n' +
     '③ 担当者が応答し、面接が始まります\n\n' +
     '【事前にご準備ください】\n' +
@@ -111,7 +112,7 @@ function callGuideText_(method) {
 function meetGuideText_() {
   return '面接は、ビデオ通話「Google Meet」で行います（' + INTERVIEW_LENGTH + '）。\n\n' +
     '【当日の流れ】\n' +
-    '① 面接の時間になると、このトークに「Google Meet に参加する」ボタンが届きます（当日の朝にはリマインドが届きます）\n' +
+    '① 面接の' + CALL_LEAD_MINUTES + '分前に、このトークに「Google Meet に参加する」ボタンが届きます（当日の朝にはリマインドが届きます）\n' +
     '② 面接の時間になったらボタンをタップし、お名前を入力して「参加をリクエスト」を押してください\n' +
     '③ 担当者が参加を承認すると、面接が始まります\n\n' +
     '【スマホの準備（機種によって違います）】\n' +
@@ -150,27 +151,27 @@ function timeRangeLabel_(d, minutes) {
 
 function reminderText_(rec, method, minutes) {
   var at = parseDateTime_(rec.interviewAt, new Date());
-  return '【本日のオンライン面接について】\n\n' +
-    fullName_(rec) + 'さん、こんにちは😊\n\n' +
-    'SEVEN HEARTS採用担当です！\n\n' +
-    '本日のオンライン面接のリマインドです！\n\n' +
-    '📅 ' + (at ? jpDateLabel_(at) : rec.interviewAt) + '\n' +
-    (at ? '🕐 ' + timeRangeLabel_(at, minutes) + '\n' : '') +
-    '📱 ' + (isMeet_(method) ? 'Google Meet' : 'LINEビデオ通話') + '\n\n' +
-    'スマホから参加OKです！\n\n' +
-    '本日のご予定はいかがでしょうか？';
+  return fullName_(rec) + ' 様\n\n本日は面接の日です。よろしくお願いいたします。\n\n' +
+    '📅 ' + (at ? jpDateLabel_(at) + ' ' + timeRangeLabel_(at, minutes) : rec.interviewAt) + '\n' +
+    methodLine_(method) + '\n\n' +
+    (isMeet_(method)
+      ? '面接の' + CALL_LEAD_MINUTES + '分前に、このトークに「Google Meet に参加する」ボタンをお送りします。スマホから参加できます。\n' +
+        'Android の方で「Google Meet」アプリをまだ入れていない方は、今のうちに入れておいてください（iPhone の方はアプリなしで参加できます）。\n\n'
+      : '面接の' + CALL_LEAD_MINUTES + '分前に、このトークに「ビデオ通話する」ボタンをお送りします。' +
+        '静かで明るく、電波の良い場所でお待ちください。\n\n') +
+    '本日のご予定について、下のボタンからお知らせください。';
 }
 
 /** 当日のリマインドの返事（ボタン）。iv=day&a=ok / change / cancel */
 var REMINDER_CHOICES = [
-  { a: 'ok', label: '🟢 予定通り参加する' },
-  { a: 'change', label: '🟡 日程を変更したい' },
-  { a: 'cancel', label: '🔴 キャンセルしたい' }
+  { a: 'ok', label: '予定通り参加する' },
+  { a: 'change', label: '日程を変更したい' },
+  { a: 'cancel', label: 'キャンセルしたい' }
 ];
 
 /** 当日の朝のリマインド（Google Meet のリンクは付けない。リンクは面接の時刻にだけ送る） */
 function reminderMessages_(rec, method, minutes) {
-  var text = '下記から選択をお願いします👇';
+  var text = '本日の面接のご予定をお選びください。';
   return [
     textMessage_(reminderText_(rec, method, minutes)),
     {
@@ -179,7 +180,7 @@ function reminderMessages_(rec, method, minutes) {
       template: {
         type: 'buttons', text: text,
         actions: REMINDER_CHOICES.map(function (c) {
-          return { type: 'postback', label: c.label, data: 'iv=day&a=' + c.a, displayText: c.label.replace(/^\S+ /, '') };
+          return { type: 'postback', label: c.label, data: 'iv=day&a=' + c.a, displayText: c.label };
         })
       }
     }
@@ -232,24 +233,24 @@ function onInterviewDayPostback_(ev, userId, params) {
 function callMessages_(rec, callUrl, method) {
   if (isMeet_(method)) {
     if (!rec.meetUrl) {
-      return [textMessage_(fullName_(rec) + ' 様\n\n面接のお時間になりました。\n' +
+      return [textMessage_(fullName_(rec) + ' 様\n\nまもなく面接のお時間です。\n' +
         '参加用のURLを担当者からこのトークでお送りしますので、少々お待ちください。')];
     }
     return [buttonMessage_(
-      fullName_(rec) + ' 様\n面接のお時間になりました。\n下のボタンから Google Meet を開き、お名前を入力して「参加をリクエスト」を押してください。',
+      fullName_(rec) + ' 様\nまもなく面接のお時間です。\n下のボタンから Google Meet を開き、お名前を入力して「参加をリクエスト」を押してお待ちください。',
       'Google Meet に参加する',
       rec.meetUrl
     )];
   }
   if (callUrl) {
     return [buttonMessage_(
-      fullName_(rec) + ' 様\n面接のお時間になりました。\n下のボタンを押して、「ビデオ通話」で発信してください。',
+      fullName_(rec) + ' 様\nまもなく面接のお時間です。\n面接の時間になりましたら、下のボタンを押して「ビデオ通話」で発信してください。',
       '📹 ビデオ通話する',
       callUrl
     )];
   }
-  return [textMessage_(fullName_(rec) + ' 様\n\n面接のお時間になりました。\n' +
-    'このトーク画面の上にある📞（通話）ボタンを押し、「ビデオ通話」で発信してください。')];
+  return [textMessage_(fullName_(rec) + ' 様\n\nまもなく面接のお時間です。\n' +
+    '面接の時間になりましたら、このトーク画面の上にある📞（通話）ボタンを押し、「ビデオ通話」で発信してください。')];
 }
 
 /** 面接候補のメッセージ（日時ボタン＋「どれも都合が合わない」） */
@@ -344,7 +345,8 @@ function scheduledActions_(rec, now, method) {
           startOfDay_(now).getTime() === startOfDay_(at).getTime()) {
         actions.push('reminder');
       }
-      if (!rec.callSentAt && now >= at && now < new Date(at.getTime() + CALL_WINDOW_MINUTES * 60000)) {
+      if (!rec.callSentAt && now >= new Date(at.getTime() - CALL_LEAD_MINUTES * 60000) &&
+          now < new Date(at.getTime() + CALL_WINDOW_MINUTES * 60000)) {
         actions.push('call');
       }
     }
@@ -381,11 +383,11 @@ function calendarTitle_(rec, method) {
 function calendarDescription_(rec, sheetUrl, method) {
   var lines = isMeet_(method) ? [
     'セブンハーツ スタッフ面接（Google Meet・ビデオ通話・' + INTERVIEW_LENGTH + '）',
-    '面接の時刻に応募者へ「Google Meet に参加する」ボタンが自動で送られます。' +
+    '面接の' + CALL_LEAD_MINUTES + '分前に応募者へ「Google Meet に参加する」ボタンが自動で送られます。' +
       'この予定の Meet に参加して待ち、応募者から参加リクエストが来たら「承認」してください。'
   ] : [
     'セブンハーツ スタッフ面接（LINEのビデオ通話・' + INTERVIEW_LENGTH + '）',
-    '面接の時刻に応募者へ「ビデオ通話する」ボタンが自動で送られます。LINE公式アカウントアプリで着信に応答してください。'
+    '面接の' + CALL_LEAD_MINUTES + '分前に応募者へ「ビデオ通話する」ボタンが自動で送られます。LINE公式アカウントアプリで着信に応答してください。'
   ];
   lines = lines.concat([
     '',
@@ -401,14 +403,22 @@ function calendarDescription_(rec, sheetUrl, method) {
 
 // ---- シート・LINE とのやりとり ----
 
+/** 「書類通過」の人に面接候補を送り直すか。変えた直後はステータス変更の処理に任せる（数分たっても「書類通過」のままなら送る） */
+var OFFER_RETRY_MINUTES = 3;
+function offerRetryDue_(rec, now) {
+  if (rec.status !== STATUS.DOC_PASSED) return false;
+  var changed = parseTimestamp_(rec.statusChangedAt);
+  return !changed || now.getTime() - changed.getTime() >= OFFER_RETRY_MINUTES * 60000;
+}
+
 /** 「書類通過」にしたとき：候補日を送って「面接日程調整中」にする */
 function sendInterviewOffer_(rec) {
   var slots = offerSlots_(rec, new Date());
   if (!slots.length) {
-    writeRecord_(REG_SHEET, rec.userId, {
+    writeRecord_(REG_SHEET, rec.userId, Object.assign(offerResetFields_(), {
       status: STATUS.RESCHEDULE, statusChangedAt: now_(), updatedAt: now_(),
       adminMemo: appendMemo_(rec.adminMemo, '送れる面接候補がありません（希望日時が過ぎているか、チェックした候補がありません）。日時を直して「書類通過」にし直すか、トークで調整してください。')
-    });
+    }));
     return;
   }
   if (!pushMessage_(rec.userId, [offerMessage_(rec, slots, interviewMethod_())])) return;
@@ -429,10 +439,45 @@ function sendInterviewFixedByAdmin_(rec) {
   }
   var formatted = formatDateTime_(at);
   var method = interviewMethod_();
-  pushMessage_(rec.userId, [textMessage_(fixedText_(rec, formatted, method)), textMessage_(callGuideText_(method))]);
+  pushMessage_(rec.userId, [textMessage_(fixedText_(rec, formatted, method)), textMessage_(callGuideText_(method)),
+    calendarAddButton_(rec, at, interviewMinutesSafe_(), method)]);
   writeRecord_(REG_SHEET, rec.userId, {
     interviewAt: formatted, reminderSentAt: '', callSentAt: '', updatedAt: now_()
   });
+}
+
+/** 面接の長さ（分）。スクリプト プロパティ INTERVIEW_MINUTES（読めなければ30分） */
+function interviewMinutesSafe_() {
+  try { return getConfig_().interviewMinutes || 30; } catch (e) { return 30; }
+}
+
+/** 応募者が自分のカレンダーに面接の予定を入れるリンク（Google カレンダーの予定作成画面） */
+function calendarAddUrl_(rec, at, minutes, method) {
+  // スクリプトのタイムゾーンは Asia/Tokyo（appsscript.json）
+  var fmt = function (d) {
+    return d.getFullYear() + pad2_(d.getMonth() + 1) + pad2_(d.getDate()) + 'T' + pad2_(d.getHours()) + pad2_(d.getMinutes()) + '00';
+  };
+  var end = new Date(at.getTime() + (minutes || 30) * 60000);
+  var details = 'セブンハーツ スタッフ面接（' + (isMeet_(method) ? 'Google Meet' : 'LINEのビデオ通話') + '）\n' +
+    '面接の' + CALL_LEAD_MINUTES + '分前に、LINE のトークに参加用のボタンが届きます。';
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE' +
+    '&text=' + encodeURIComponent('セブンハーツ 面接') +
+    '&dates=' + fmt(at) + '/' + fmt(end) +
+    '&ctz=Asia%2FTokyo' +
+    '&details=' + encodeURIComponent(details);
+}
+
+/** 面接が決まったときに送る「カレンダーに登録する」ボタン */
+function calendarAddButton_(rec, at, minutes, method) {
+  return buttonMessage_('面接の予定をカレンダーに登録しておくと、当日も安心です。', 'カレンダーに登録する',
+    calendarAddUrl_(rec, at, minutes, method));
+}
+
+/** 面接を再設定するときに「候補に送る（第1〜第4希望）」のチェックを外す */
+function offerResetFields_() {
+  var f = {};
+  INTERVIEW_KEYS.forEach(function (k, i) { f['offer' + (i + 1)] = false; });
+  return f;
 }
 
 function appendMemo_(memo, text) {
@@ -453,7 +498,7 @@ function onInterviewPostback_(ev, userId, params) {
   }
 
   if (params.iv === OFFER_NONE) {
-    writeRecord_(REG_SHEET, userId, { status: STATUS.RESCHEDULE, statusChangedAt: now_(), updatedAt: now_() });
+    writeRecord_(REG_SHEET, userId, Object.assign({ status: STATUS.RESCHEDULE, statusChangedAt: now_(), updatedAt: now_() }, offerResetFields_()));
     replyMessage_(ev.replyToken, [textMessage_('ご連絡ありがとうございます。\n担当者から改めて日程のご相談をさせていただきますので、少々お待ちください。')]);
     notifyAdmin_('面接日程の再調整希望', fullName_(rec));
     return;
@@ -464,7 +509,7 @@ function onInterviewPostback_(ev, userId, params) {
   var at = parseDateTime_(chosen, now);
   if (!at || offerSlots_(rec, now).indexOf(chosen) < 0) {
     replyMessage_(ev.replyToken, [textMessage_('申し訳ありません。この日時は選択できなくなりました。\n担当者から改めてご連絡しますので、少々お待ちください。')]);
-    writeRecord_(REG_SHEET, userId, { status: STATUS.RESCHEDULE, statusChangedAt: now_(), updatedAt: now_() });
+    writeRecord_(REG_SHEET, userId, Object.assign({ status: STATUS.RESCHEDULE, statusChangedAt: now_(), updatedAt: now_() }, offerResetFields_()));
     notifyAdmin_('面接日程の再調整が必要', fullName_(rec));
     return;
   }
@@ -474,7 +519,8 @@ function onInterviewPostback_(ev, userId, params) {
     reminderSentAt: '', callSentAt: '', updatedAt: now_()
   });
   var method = interviewMethod_();
-  replyMessage_(ev.replyToken, [textMessage_(fixedText_(rec, chosen, method)), textMessage_(callGuideText_(method))]);
+  replyMessage_(ev.replyToken, [textMessage_(fixedText_(rec, chosen, method)), textMessage_(callGuideText_(method)),
+    calendarAddButton_(rec, at, interviewMinutesSafe_(), method)]);
   notifyAdmin_('面接日時の確定（' + chosen + '）', fullName_(rec));
 }
 
@@ -622,6 +668,16 @@ function runScheduler() {
         console.error('meet failed', rec.userId, err && err.stack || err);
         logError_('Google Meet の作成（' + MEET_RETRY_MINUTES + '分後にやり直します）', rec.userId, err);
         cache.put('meet:' + rec.userId, '1', MEET_RETRY_MINUTES * 60);
+      }
+    }
+    // 「書類通過」のまま候補が送られていない人（ステータスを変えたときの処理が動かなかったなど）に送り直す
+    if (offerRetryDue_(rec, now)) {
+      try {
+        writeRecord_(REG_SHEET, rec.userId, { statusChangedAt: now_() }); // 次に送り直すのは数分後
+        sendInterviewOffer_(rec);
+      } catch (err) {
+        console.error('offer retry failed', rec.userId, err && err.stack || err);
+        logError_('書類通過の面接候補（送り直し）', rec.userId, err);
       }
     }
     scheduledActions_(rec, now, method).forEach(function (action) {
