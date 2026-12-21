@@ -467,10 +467,72 @@ function calendarAddUrl_(rec, at, minutes, method) {
     '&details=' + encodeURIComponent(details);
 }
 
-/** 面接が決まったときに送る「カレンダーに登録する」ボタン */
-function calendarAddButton_(rec, at, minutes, method) {
-  return buttonMessage_('面接の予定をカレンダーに登録しておくと、当日も安心です。', 'カレンダーに登録する',
-    calendarAddUrl_(rec, at, minutes, method));
+/** 登録フォームが使っているウェブアプリのURL（liff/js/config.js の GAS_URL と同じ。公開されている値） */
+var DEFAULT_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwUuWACeMb31uqqub0B-g50keSXIMPmy_zNmmGFxbWMtDI6KPQT_ueyYKzI-0wEfazd_A/exec';
+
+/** このスクリプトのウェブアプリのURL（/exec）。スクリプト プロパティ WEBAPP_URL を優先する。わからなければ '' */
+function webAppUrl_() {
+  try {
+    var p = (PropertiesService.getScriptProperties().getProperty('WEBAPP_URL') || '').trim();
+    if (p) return p;
+    return DEFAULT_WEBAPP_URL || (ScriptApp.getService().getUrl() || '').replace(/\/dev$/, '/exec');
+  } catch (e) {
+    return '';
+  }
+}
+
+/** iPhone のカレンダーに入れる .ics ファイルのURL（個人情報は入れない：日時・長さ・面接の方法だけ） */
+function icsUrl_(base, at, minutes, method) {
+  if (!base) return '';
+  var s = at.getFullYear() + pad2_(at.getMonth() + 1) + pad2_(at.getDate()) + pad2_(at.getHours()) + pad2_(at.getMinutes());
+  // openExternalBrowser=1：LINE の中のブラウザではなく Safari で開く（Safari ならカレンダーに追加できる）
+  return base + '?ics=1&s=' + s + '&d=' + (minutes || 30) + '&m=' + (isMeet_(method) ? METHOD_MEET : METHOD_LINE) + '&openExternalBrowser=1';
+}
+
+/** .ics ファイルの中身。p は URL のパラメータ（s=yyyyMMddHHmm（日本時間）、d=分、m=meet/line）。読めなければ null */
+function icsText_(p, now) {
+  var m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String(p.s || ''));
+  var minutes = Number(p.d);
+  if (!m || !(minutes > 0 && minutes <= 180)) return null;
+  // 日本時間 → UTC
+  var start = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 9, +m[5]));
+  if (isNaN(start.getTime())) return null;
+  var end = new Date(start.getTime() + minutes * 60000);
+  var utc = function (d) {
+    return d.getUTCFullYear() + pad2_(d.getUTCMonth() + 1) + pad2_(d.getUTCDate()) + 'T' +
+      pad2_(d.getUTCHours()) + pad2_(d.getUTCMinutes()) + pad2_(d.getUTCSeconds()) + 'Z';
+  };
+  var meet = p.m !== METHOD_LINE;
+  var desc = 'セブンハーツ スタッフ面接（' + (meet ? 'Google Meet' : 'LINEのビデオ通話') + '）\\n' +
+    '面接の' + CALL_LEAD_MINUTES + '分前に、LINE のトークに参加用のボタンが届きます。';
+  return [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SEVEN HEARTS//Interview//JA', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    'UID:interview-' + m[0] + '@sevenhearts',
+    'DTSTAMP:' + utc(now),
+    'DTSTART:' + utc(start),
+    'DTEND:' + utc(end),
+    'SUMMARY:セブンハーツ 面接',
+    'DESCRIPTION:' + desc,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:セブンハーツ 面接', 'TRIGGER:-PT30M', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR', ''
+  ].join('\r\n');
+}
+
+/** doGet で .ics を返す */
+function icsOutput_(p) {
+  var text = icsText_(p || {}, new Date());
+  if (!text) return ContentService.createTextOutput('カレンダーの予定を作れませんでした。').setMimeType(ContentService.MimeType.TEXT);
+  return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.ICAL).downloadAsFile('sevenhearts-interview.ics');
+}
+
+/** 面接が決まったときに送る「カレンダーに登録する」ボタン（Google カレンダー・iPhone のカレンダー） */
+function calendarAddButton_(rec, at, minutes, method, base) {
+  var actions = [{ type: 'uri', label: 'Googleカレンダーに登録', uri: calendarAddUrl_(rec, at, minutes, method) }];
+  var ics = icsUrl_(base === undefined ? webAppUrl_() : base, at, minutes, method);
+  if (ics) actions.push({ type: 'uri', label: 'iPhoneのカレンダーに登録', uri: ics });
+  var text = '面接の予定をカレンダーに登録しておくと、当日も安心です。';
+  return { type: 'template', altText: text, template: { type: 'buttons', text: text, actions: actions } };
 }
 
 /** 面接を再設定するときに「候補に送る（第1〜第4希望）」のチェックを外す */

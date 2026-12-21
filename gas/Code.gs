@@ -100,9 +100,11 @@ function doPost(e) {
  * コードの版。コードを変えるたびに更新する。
  * checkSettings がウェブアプリ（デプロイ済み）の版と比べて、デプロイし忘れを見つける。
  */
-var APP_VERSION = '2026-12-21.17';
+var APP_VERSION = '2026-12-21.18';
 
-function doGet() {
+function doGet(e) {
+  // 面接の予定の .ics ファイル（iPhone のカレンダーに追加する。Interview.gs）
+  if (e && e.parameter && e.parameter.ics) return icsOutput_(e.parameter);
   return json_({ ok: true, service: 'sevenhearts-staff-registration', version: APP_VERSION });
 }
 

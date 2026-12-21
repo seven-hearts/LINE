@@ -624,9 +624,21 @@ test('面接が決まったら「カレンダーに登録する」リンク', ()
   const url = ctx.calendarAddUrl_(rec({}), at, 20, 'meet');
   assert.match(url, /^https:\/\/calendar\.google\.com\/calendar\/render\?action=TEMPLATE/);
   assert.match(url, /&dates=20261223T150000\/20261223T152000&ctz=Asia%2FTokyo/);
-  const b = ctx.calendarAddButton_(rec({}), at, 20, 'meet');
-  assert.strictEqual(b.template.actions[0].label, 'カレンダーに登録する');
+  const b = ctx.calendarAddButton_(rec({}), at, 20, 'meet', 'https://script.google.com/macros/s/X/exec');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(b.template.actions.map((a) => a.label))), ['Googleカレンダーに登録', 'iPhoneのカレンダーに登録']);
+  assert.strictEqual(b.template.actions[1].uri, 'https://script.google.com/macros/s/X/exec?ics=1&s=202612231500&d=20&m=meet&openExternalBrowser=1');
+  b.template.actions.forEach((a) => assert.ok(a.label.length <= 20));
   assert.ok(b.template.text.length <= 160);
+  // ウェブアプリのURLがわからないときは Google カレンダーだけ
+  assert.strictEqual(ctx.calendarAddButton_(rec({}), at, 20, 'meet', '').template.actions.length, 1);
+  // .ics の中身（日本時間 15:00 → UTC 06:00）
+  const ics = ctx.icsText_({ s: '202612231500', d: '20', m: 'meet' }, new Date(Date.UTC(2026, 11, 22, 0, 0)));
+  assert.match(ics, /^BEGIN:VCALENDAR\r\n/);
+  assert.match(ics, /\r\nDTSTART:20261223T060000Z\r\nDTEND:20261223T062000Z\r\n/);
+  assert.match(ics, /SUMMARY:セブンハーツ 面接/);
+  assert.match(ics, /DESCRIPTION:セブンハーツ スタッフ面接（Google Meet）\\n面接の5分前に/);
+  assert.strictEqual(ctx.icsText_({ s: 'x', d: '20' }, new Date()), null);
+  assert.strictEqual(ctx.icsText_({ s: '202612231500', d: '0' }, new Date()), null);
 });
 
 test('書類通過のまま送られていない人は、数分たったら送り直す', () => {
