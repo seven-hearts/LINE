@@ -300,7 +300,7 @@ test('1分ごとの自動処理で、カレンダーに登録・移動・削除�
 
 test('面接の案内：ビデオ通話・20〜30分程度（ボタンの本文は LINE の上限160文字以内）', () => {
   const r = rec({ interviewAt: '2026/10/12(月) 14:00' });
-  const texts = [ctx.callGuideText_(), ctx.fixedText_(r, '2026/10/12(月) 14:00'), ctx.reminderText_(r),
+  const texts = [ctx.callGuideText_(), ctx.fixedText_(r, '2026/10/12(月) 14:00'),
     JSON.stringify(ctx.offerMessage_(r, ['2026/10/12(月) 14:00'])), ctx.calendarDescription_(r, '')];
   texts.forEach((t) => {
     assert.match(t, /ビデオ通話/);
@@ -316,7 +316,7 @@ test('面接の案内：ビデオ通話・20〜30分程度（ボタンの本文�
 
 test('Google Meet の文面：参加用ボタン（URLがなければ担当者から送ると伝える）', () => {
   const r = rec({ interviewAt: '2026/10/12(月) 14:00', meetUrl: 'https://meet.google.com/abc-defg-hij' });
-  const texts = [ctx.callGuideText_('meet'), ctx.fixedText_(r, '2026/10/12(月) 14:00', 'meet'), ctx.reminderText_(r, 'meet'),
+  const texts = [ctx.callGuideText_('meet'), ctx.fixedText_(r, '2026/10/12(月) 14:00', 'meet'),
     JSON.stringify(ctx.offerMessage_(r, ['2026/10/12(月) 14:00'], 'meet')), ctx.calendarDescription_(r, '', 'meet')];
   texts.forEach((t) => {
     assert.match(t, /Google Meet/);
@@ -337,11 +337,11 @@ test('Google Meet の文面：参加用ボタン（URLがなければ担当者�
   assert.match(noUrl[0].text, /参加用のURLを担当者から/);
 
   // 当日の朝のリマインドには Meet のリンクを付けない（リンクは面接の時刻にだけ送る）
-  const reminder = ctx.reminderMessages_(r, 'meet');
-  assert.strictEqual(reminder.length, 1);
+  const reminder = ctx.reminderMessages_(r, 'meet', 20);
+  assert.strictEqual(reminder.length, 2);
   assert.strictEqual(reminder[0].type, 'text');
   assert.doesNotMatch(JSON.stringify(reminder), /meet\.google\.com/);
-  assert.strictEqual(ctx.reminderMessages_(r, 'line').length, 1);
+  assert.strictEqual(ctx.reminderMessages_(r, 'line').length, 2);
 });
 
 test('Google Meet：当日のリマインドはURLがなくても送る（リンクは面接の時刻の案内でだけ送る）', () => {
@@ -475,7 +475,6 @@ test('Google Meet の案内：iPhone はアプリなしで参加でき、Android
   assert.match(guide, /iPhone の方：準備は不要です。ボタンを押すと、アプリがなくてもそのまま参加できます/);
   assert.match(guide, /Android の方：「Google Meet」アプリ（無料）を、前日までに入れておいてください/);
   assert.match(guide, /Googleアカウントがなくても参加できます/);
-  assert.match(ctx.reminderText_(r, 'meet'), /Android の方で「Google Meet」アプリをまだ入れていない方は/);
   assert.match(guide, /面接の時間になると、このトークに「Google Meet に参加する」ボタンが届きます/);
   assert.doesNotMatch(guide, /スマホに「Google Meet」アプリを入れておいてください/);
 });
@@ -605,4 +604,48 @@ test('新しい版になったら、1分ごとの自動処理で setup を1回�
   props.SETUP_VERSION = '2026-01-01.1'; // 古い版で setup した → もう一度
   c.setupIfUpdated_();
   assert.strictEqual(runs, 2);
+});
+
+test('当日のリマインド：文面と3つのボタン', () => {
+  const r = rec({ interviewAt: '2026/12/23(水) 15:00' });
+  const m = ctx.reminderMessages_(r, 'meet', 20);
+  assert.strictEqual(m[0].text, '【本日のオンライン面接について】\n\n山田 花子さん、こんにちは😊\n\nSEVEN HEARTS採用担当です！\n\n' +
+    '本日のオンライン面接のリマインドです！\n\n📅 12月23日（水）\n🕐 15:00〜15:20\n📱 Google Meet\n\nスマホから参加OKです！\n\n本日のご予定はいかがでしょうか？');
+  assert.strictEqual(m[1].template.text, '下記から選択をお願いします👇');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(m[1].template.actions.map((a) => [a.label, a.data]))),
+    [['🟢 予定通り参加する', 'iv=day&a=ok'], ['🟡 日程を変更したい', 'iv=day&a=change'], ['🔴 キャンセルしたい', 'iv=day&a=cancel']]);
+  m[1].template.actions.forEach((a) => assert.ok(a.label.length <= 20));
+  assert.match(ctx.reminderText_(r, 'line', 30), /🕐 15:00〜15:30\n📱 LINEビデオ通話/);
+});
+
+test('当日のリマインドのボタン：参加・日程変更・キャンセル', () => {
+  const db = { U1: null };
+  const sent = [];
+  const mails = [];
+  const c = ctx;
+  const saved = { readRecord_: c.readRecord_, writeRecord_: c.writeRecord_, replyMessage_: c.replyMessage_, notifyAdmin_: c.notifyAdmin_, interviewChangeButton_: c.interviewChangeButton_ };
+  c.readRecord_ = () => db.U1;
+  c.writeRecord_ = (s, id, f) => { db.U1 = Object.assign({}, db.U1, f); };
+  c.replyMessage_ = (t, m) => { sent.push(m[0].type === 'text' ? m[0].text : m[0].type); };
+  c.notifyAdmin_ = (t) => { mails.push(t); };
+  c.interviewChangeButton_ = () => ({ type: 'interviewForm' });
+  try {
+    const press = (a) => { sent.length = 0; mails.length = 0; c.onInterviewDayPostback_({ replyToken: 'r' }, 'U1', { iv: 'day', a }); };
+    db.U1 = rec({ status: S.INTERVIEW_FIXED, interviewAt: '2026/12/23(水) 15:00', adminMemo: '' });
+    press('ok');
+    assert.deepStrictEqual(sent, []);
+    assert.strictEqual(db.U1.status, S.INTERVIEW_FIXED);
+    assert.match(db.U1.adminMemo, /予定通り参加/);
+    press('change');
+    assert.deepStrictEqual(sent, ['interviewForm']);
+    assert.strictEqual(db.U1.status, S.INTERVIEW_FIXED);
+    press('cancel');
+    assert.strictEqual(db.U1.status, S.WITHDRAWN);
+    assert.match(sent[0], /キャンセルを承りました/);
+    assert.match(mails[0], /キャンセル/);
+    press('cancel'); // もう一度押しても辞退のまま
+    assert.match(sent[0], /キャンセルは承っております/);
+  } finally {
+    Object.assign(c, saved);
+  }
 });

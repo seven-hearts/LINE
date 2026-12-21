@@ -136,21 +136,92 @@ function fixedText_(rec, at, method) {
     'ご都合が悪くなった場合は、このトークでお知らせください。';
 }
 
-function reminderText_(rec, method) {
-  return fullName_(rec) + ' 様\n\n本日は面接の日です。よろしくお願いいたします。\n\n' +
-    '📅 ' + rec.interviewAt + '\n' +
-    methodLine_(method) + '\n\n' +
-    (isMeet_(method)
-      ? 'お時間になりましたら、このトークに届く「Google Meet に参加する」ボタンから参加してください。\n' +
-        'Android の方で「Google Meet」アプリをまだ入れていない方は、今のうちに入れておいてください（iPhone の方はアプリなしで参加できます）。\n\n'
-      : 'お時間になりましたら、このトークに「ビデオ通話する」ボタンをお送りします。' +
-        '静かで明るく、電波の良い場所でお待ちください。\n\n') +
-    'ご都合が悪くなった場合は、このトークでお知らせください。';
+/** 「12月23日（水）」 */
+function jpDateLabel_(d) {
+  return (d.getMonth() + 1) + '月' + d.getDate() + '日（' + '日月火水木金土'.charAt(d.getDay()) + '）';
 }
 
+/** 「15:00〜15:20」（minutes は面接の長さ。スクリプト プロパティ INTERVIEW_MINUTES） */
+function timeRangeLabel_(d, minutes) {
+  var e = new Date(d.getTime() + (minutes || 30) * 60000);
+  var hm = function (x) { return pad2_(x.getHours()) + ':' + pad2_(x.getMinutes()); };
+  return hm(d) + '〜' + hm(e);
+}
+
+function reminderText_(rec, method, minutes) {
+  var at = parseDateTime_(rec.interviewAt, new Date());
+  return '【本日のオンライン面接について】\n\n' +
+    fullName_(rec) + 'さん、こんにちは😊\n\n' +
+    'SEVEN HEARTS採用担当です！\n\n' +
+    '本日のオンライン面接のリマインドです！\n\n' +
+    '📅 ' + (at ? jpDateLabel_(at) : rec.interviewAt) + '\n' +
+    (at ? '🕐 ' + timeRangeLabel_(at, minutes) + '\n' : '') +
+    '📱 ' + (isMeet_(method) ? 'Google Meet' : 'LINEビデオ通話') + '\n\n' +
+    'スマホから参加OKです！\n\n' +
+    '本日のご予定はいかがでしょうか？';
+}
+
+/** 当日のリマインドの返事（ボタン）。iv=day&a=ok / change / cancel */
+var REMINDER_CHOICES = [
+  { a: 'ok', label: '🟢 予定通り参加する' },
+  { a: 'change', label: '🟡 日程を変更したい' },
+  { a: 'cancel', label: '🔴 キャンセルしたい' }
+];
+
 /** 当日の朝のリマインド（Google Meet のリンクは付けない。リンクは面接の時刻にだけ送る） */
-function reminderMessages_(rec, method) {
-  return [textMessage_(reminderText_(rec, method))];
+function reminderMessages_(rec, method, minutes) {
+  var text = '下記から選択をお願いします👇';
+  return [
+    textMessage_(reminderText_(rec, method, minutes)),
+    {
+      type: 'template',
+      altText: '本日の面接のご予定を選択してください',
+      template: {
+        type: 'buttons', text: text,
+        actions: REMINDER_CHOICES.map(function (c) {
+          return { type: 'postback', label: c.label, data: 'iv=day&a=' + c.a, displayText: c.label.replace(/^\S+ /, '') };
+        })
+      }
+    }
+  ];
+}
+
+/**
+ * 当日のリマインドのボタンが押されたとき
+ * - 予定通り参加する：何も送らない（管理メモに残す）
+ * - 日程を変更したい：面接の希望日時の修正フォームを送る
+ * - キャンセルしたい：「選考辞退」にする（カレンダーの予定は自動で消える）
+ */
+function onInterviewDayPostback_(ev, userId, params) {
+  var rec = readRecord_(REG_SHEET, userId);
+  if (!rec) return;
+  if (rec.status !== STATUS.INTERVIEW_FIXED) {
+    var done = rec.status === STATUS.WITHDRAWN ? '面接のキャンセルは承っております。' : 'こちらのご案内は受付を終了しました。ご不明な点は、このトークでお問い合わせください。';
+    if (params.a === 'change' && INTERVIEW_CHANGE_ALLOWED.indexOf(rec.status) >= 0) {
+      replyMessage_(ev.replyToken, [interviewChangeButton_()]);
+    } else {
+      replyMessage_(ev.replyToken, [textMessage_(done)]);
+    }
+    return;
+  }
+  if (params.a === 'ok') {
+    writeRecord_(REG_SHEET, userId, { adminMemo: appendMemo_(rec.adminMemo, '当日のリマインド：予定通り参加'), updatedAt: now_() });
+    return;
+  }
+  if (params.a === 'change') {
+    writeRecord_(REG_SHEET, userId, { adminMemo: appendMemo_(rec.adminMemo, '当日のリマインド：日程を変更したい（修正フォームを送信）'), updatedAt: now_() });
+    replyMessage_(ev.replyToken, [interviewChangeButton_()]);
+    notifyAdmin_('本日の面接の日程を変更したいとの連絡（' + rec.interviewAt + '）', fullName_(rec));
+    return;
+  }
+  if (params.a === 'cancel') {
+    writeRecord_(REG_SHEET, userId, {
+      status: STATUS.WITHDRAWN, statusChangedAt: now_(), updatedAt: now_(),
+      adminMemo: appendMemo_(rec.adminMemo, '当日のリマインド：キャンセル（選考辞退に変更。面接日時：' + rec.interviewAt + '）')
+    });
+    replyMessage_(ev.replyToken, [textMessage_('ご連絡ありがとうございます。\n面接のキャンセルを承りました。\n\nまたの機会がございましたら、ぜひよろしくお願いいたします。')]);
+    notifyAdmin_('本日の面接のキャンセル（選考辞退にしました。面接日時：' + rec.interviewAt + '）', fullName_(rec));
+  }
 }
 
 /**
@@ -718,7 +789,7 @@ function runAction_(rec, action, callUrl, method) {
       }
       return;
     case 'reminder':
-      if (pushMessage_(rec.userId, reminderMessages_(rec, method))) {
+      if (pushMessage_(rec.userId, reminderMessages_(rec, method, getConfig_().interviewMinutes))) {
         writeRecord_(REG_SHEET, rec.userId, { reminderSentAt: now_() });
       }
       return;

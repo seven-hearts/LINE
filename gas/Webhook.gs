@@ -127,7 +127,8 @@ function onPostback_(ev, userId) {
     var i = kv.indexOf('=');
     if (i > 0) params[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1));
   });
-  if (params.iv) onInterviewPostback_(ev, userId, params);
+  if (params.iv === 'day') onInterviewDayPostback_(ev, userId, params); // 当日のリマインドの返事
+  else if (params.iv) onInterviewPostback_(ev, userId, params);
   if (params.job) onJobPostback_(ev, userId, params);
   if (params.dep) onDeparturePostback_(ev, userId, params);
 }
