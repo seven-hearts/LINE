@@ -100,7 +100,7 @@ function doPost(e) {
  * コードの版。コードを変えるたびに更新する。
  * checkSettings がウェブアプリ（デプロイ済み）の版と比べて、デプロイし忘れを見つける。
  */
-var APP_VERSION = '2026-12-21.21';
+var APP_VERSION = '2026-12-21.22';
 
 function doGet(e) {
   // 面接の予定の .ics ファイル（iPhone のカレンダーに追加する。Interview.gs）
@@ -233,8 +233,10 @@ function setupIfUpdated_() {
   if (props.getProperty('SETUP_VERSION') === APP_VERSION) return;
   var cache = CacheService.getScriptCache();
   if (cache.get('setup:failed:' + APP_VERSION)) return;
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(1000)) return;
+  // setup は時間がかかるため、全体の鍵（LockService）は持たない（持つと、その間 LINE・フォーム・ステータス変更が
+  // 「混み合っています」で止まる）。同じ版の setup が重ならないよう、実行中の印だけ付ける
+  if (cache.get('setup:running')) return;
+  cache.put('setup:running', '1', 600);
   try {
     if (props.getProperty('SETUP_VERSION') === APP_VERSION) return;
     setup();
@@ -244,7 +246,7 @@ function setupIfUpdated_() {
     console.error('auto setup failed', err && err.stack || err);
     logError_('新しい版の setup（1時間後にやり直します。手で setup を実行しても直ります）', '', err);
   } finally {
-    lock.releaseLock();
+    cache.remove('setup:running');
   }
 }
 
@@ -278,46 +280,56 @@ function onStatusEdit(e) {
     var rec = rowToRecord_(REG_SHEET, header, values);
     if (!rec.userId) return;
     try {
-      writeRecord_(REG_SHEET, rec.userId, { statusChangedAt: now_(), rejectNotifiedAt: '', updatedAt: now_() });
-      switch (rec.status) {
-        case STATUS.DOC_PASSED:
-          sendInterviewOffer_(rec);
-          break;
-        case STATUS.DOC_FAILED:
-          // すぐに送る。送れなかった場合も runScheduler が1分以内に送り直す
-          runAction_(rec, 'docReject', '');
-          break;
-        case STATUS.NO_SHOW:
-          // 面接に参加しなかった：すぐに送る（送れなかった場合も runScheduler が1分以内に送り直す）
-          runAction_(rec, 'noShow', '');
-          break;
-        case STATUS.INTERVIEW_FIXED:
-          sendInterviewFixedByAdmin_(rec);
-          break;
-        case STATUS.RESCHEDULE:
-          // 面接を再設定する：前回の「候補に送る」のチェックを外す
-          writeRecord_(REG_SHEET, rec.userId, offerResetFields_());
-          break;
-        case STATUS.HIRED:
-          var sent = pushMessage_(rec.userId, [
-            textMessage_(fullName_(rec) + ' さん\n\n選考の結果、セブンハーツのスタッフとして採用となりました！\n\n' +
-              'お仕事を始めていただくために、下のボタンから書類をご提出ください。'),
-            onboardingButton_()
-          ]);
-          if (sent) {
-            setStatus_(rec.userId, STATUS.DOC_REQUESTED);
-            // 書類のリマインドは、この案内から1日後・3日後に送る（採用をやり直したら数え直す）
-            if (header['書類リマインド回数'] !== undefined) writeRecord_(REG_SHEET, rec.userId, { docRemindCount: 0, docRemindedAt: '' });
-          }
-          break;
-        case STATUS.ACTIVE:
-          sendActiveNotice_(rec, header);
-          break;
-      }
-      syncStaffRichMenu_(rec);
+      handleStatusChange_(rec, header);
     } catch (err) {
       console.error('onStatusEdit failed', rec.userId, err && err.stack || err);
       logError_('ステータス変更：' + rec.status, rec.userId, err);
     }
   });
+}
+
+/**
+ * ステータスが変わった1人分の処理（onStatusEdit から。動かなかったときは runScheduler が代わりに呼ぶ）。
+ * 最初にステータス変更日時を書く（処理済みの印にもなる）
+ */
+function handleStatusChange_(rec, header) {
+  writeRecord_(REG_SHEET, rec.userId, { statusChangedAt: now_(), rejectNotifiedAt: '', updatedAt: now_() });
+  rec.statusChangedAt = now_();
+  rec.rejectNotifiedAt = '';
+  switch (rec.status) {
+    case STATUS.DOC_PASSED:
+      sendInterviewOffer_(rec);
+      break;
+    case STATUS.DOC_FAILED:
+      // すぐに送る。送れなかった場合も runScheduler が1分以内に送り直す
+      runAction_(rec, 'docReject', '');
+      break;
+    case STATUS.NO_SHOW:
+      // 面接に参加しなかった：すぐに送る（送れなかった場合も runScheduler が1分以内に送り直す）
+      runAction_(rec, 'noShow', '');
+      break;
+    case STATUS.INTERVIEW_FIXED:
+      sendInterviewFixedByAdmin_(rec);
+      break;
+    case STATUS.RESCHEDULE:
+      // 面接を再設定する：前回の「候補に送る」のチェックを外す
+      writeRecord_(REG_SHEET, rec.userId, offerResetFields_());
+      break;
+    case STATUS.HIRED:
+      var sent = pushMessage_(rec.userId, [
+        textMessage_(fullName_(rec) + ' さん\n\n選考の結果、セブンハーツのスタッフとして採用となりました！\n\n' +
+          'お仕事を始めていただくために、下のボタンから書類をご提出ください。'),
+        onboardingButton_()
+      ]);
+      if (sent) {
+        setStatus_(rec.userId, STATUS.DOC_REQUESTED);
+        // 書類のリマインドは、この案内から1日後・3日後に送る（採用をやり直したら数え直す）
+        if (header['書類リマインド回数'] !== undefined) writeRecord_(REG_SHEET, rec.userId, { docRemindCount: 0, docRemindedAt: '' });
+      }
+      break;
+    case STATUS.ACTIVE:
+      sendActiveNotice_(rec, header);
+      break;
+  }
+  syncStaffRichMenu_(rec);
 }

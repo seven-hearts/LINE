@@ -595,7 +595,7 @@ test('新しい版になったら、1分ごとの自動処理で setup を1回�
   vm.runInContext(`
     PropertiesService = { getScriptProperties: function () { return {
       getProperty: function (k) { return __props[k] || null; }, setProperty: function (k, v) { __props[k] = v; } }; } };
-    CacheService = { getScriptCache: function () { return { get: function () { return null; }, put: function () {} }; } };
+    CacheService = { getScriptCache: function () { return { get: function () { return null; }, put: function () {}, remove: function () {} }; } };
     LockService = { getScriptLock: function () { return { tryLock: function () { return true; }, releaseLock: function () {} }; } };
     setup = function () { __count(); PropertiesService.getScriptProperties().setProperty('SETUP_VERSION', APP_VERSION); };
   `, c);
@@ -688,14 +688,28 @@ test('応募者に知らせる面接の長さは30分', () => {
   assert.match(ctx.reminderText_(r, 'meet', ctx.interviewMinutesSafe_()), /15:00〜15:30/);
 });
 
-test('日程再調整に変わったのにステータス変更の処理が動かなかった人を見つける', () => {
-  const now = new Date(2026, 11, 22, 10, 0);
-  const r = { userId: 'U1', status: S.RESCHEDULE, statusChangedAt: '2026/12/15 12:46:08' };
-  assert.strictEqual(ctx.missedReschedule_(r, { U1: S.INTERVIEW_OFFERED }, now), true);
-  assert.strictEqual(ctx.missedReschedule_(r, { U1: S.RESCHEDULE }, now), false); // 変わっていない（担当者がチェックを入れ直せる）
-  assert.strictEqual(ctx.missedReschedule_(r, null, now), false); // 初回は比べない
-  assert.strictEqual(ctx.missedReschedule_(r, {}, now), false); // 新しい人
-  assert.strictEqual(ctx.missedReschedule_(Object.assign({}, r, { statusChangedAt: '2026/12/22 09:59:30' }), { U1: S.INTERVIEW_OFFERED }, now), false); // 処理済み
+test('ステータス変更の処理が動かなかった人を、1分待ってから代わりに処理する', () => {
+  const T = (h, m) => new Date(2026, 11, 22, h, m);
+  const st0 = { s: { U1: S.INTERVIEW_OFFERED, U2: S.PRE }, at: T(10, 0).getTime(), p: {} };
+  // 10:01：U1 が日程再調整に（変更日時は古いまま）→ まだ処理しない（1分待つ）
+  let r = ctx.statusFallback_(st0, [{ userId: 'U1', status: S.RESCHEDULE, statusChangedAt: '2026/12/15 12:46:08' }, { userId: 'U2', status: S.PRE }], T(10, 1));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.handle)), []);
+  assert.strictEqual(r.state.s.U1, S.INTERVIEW_OFFERED);
+  // 10:02：まだ変更日時が古い → 代わりに処理する
+  r = ctx.statusFallback_(r.state, [{ userId: 'U1', status: S.RESCHEDULE, statusChangedAt: '2026/12/15 12:46:08' }], T(10, 2));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.handle)), ['U1']);
+  assert.strictEqual(r.state.s.U1, S.RESCHEDULE);
+  // onStatusEdit が動いた（変更日時が新しい）→ 何もしない
+  r = ctx.statusFallback_(st0, [{ userId: 'U1', status: S.DOC_PASSED, statusChangedAt: '2026/12/22 10:00:30' }], T(10, 1));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.handle)), []);
+  assert.strictEqual(r.state.s.U1, S.DOC_PASSED);
+  // 1分待つあいだに onStatusEdit が動いた → 何もしない
+  r = ctx.statusFallback_(st0, [{ userId: 'U1', status: S.DOC_PASSED, statusChangedAt: '' }], T(10, 1));
+  r = ctx.statusFallback_(r.state, [{ userId: 'U1', status: S.DOC_PASSED, statusChangedAt: '2026/12/22 10:01:20' }], T(10, 2));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.handle)), []);
+  // 初回・新しい人は比べない
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.statusFallback_(null, [{ userId: 'U1', status: S.RESCHEDULE }], T(10, 0)).handle)), []);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.statusFallback_(st0, [{ userId: 'U9', status: S.DOC_PASSED }], T(10, 1)).handle)), []);
 });
 
 test('チェックボックスの値：文字の TRUE / false をチェックの値に直す', () => {
