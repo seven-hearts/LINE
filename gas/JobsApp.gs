@@ -978,7 +978,7 @@ function manualApplyInit() {
     return da < db ? -1 : da > db ? 1 : 0;
   }).map(function (r) {
     return {
-      slotId: r.slotId, label: slotLabel_(r) + ' ' + str_(r.title), client: str_(r.client), role: str_(r.role),
+      slotId: r.slotId, label: slotLabel_(r) + ' ' + str_(r.title), client: str_(r.client), role: str_(r.role), place: str_(r.place),
       headcount: toNum_(r.headcount), confirmed: toNum_(r.confirmed) || 0, past: ymd_(parseYmd_(r.date)) < ymd_(now)
     };
   });
