@@ -996,6 +996,8 @@ function manualApplyAdd(req) {
   if (!slotIds.length) throw new UserError('日程を選んでください');
   var staff = req.userId ? readRecord_(REG_SHEET, req.userId) : null;
   if (req.userId && !staff) throw new UserError('選んだスタッフが「スタッフ登録」に見つかりません');
+  // 「取引先一覧」の取引先を選んだとき（LINE 未登録で、名前が取引先と同じ）は、同じ日のほかの日程にも確定で入れられる
+  var isPartner = !staff && partnerList_().some(function (p) { return clientKey_(p.name) === clientKey_(req.name); });
   var results = withLock_(function () {
     var jobs = readAll_(JOB_SHEET);
     var apps = readAll_(APPLY_SHEET).map(function (x) { return x.rec; });
@@ -1003,7 +1005,7 @@ function manualApplyAdd(req) {
       var slot = null;
       for (var i = 0; i < jobs.length && !slot; i++) if (jobs[i].rec.slotId === id) slot = jobs[i];
       var label = slot ? slotLabel_(slot.rec) + ' ' + str_(slot.rec.title) : id;
-      var error = manualApplyError_(apps, slot && slot.rec, staff, req);
+      var error = manualApplyError_(apps, slot && slot.rec, staff, req, isPartner);
       if (error) return { label: label, error: error };
       var rec = manualApplyRecord_(slot.rec, staff, req, now_());
       var row = appendRecords_(APPLY_SHEET, [rec]);

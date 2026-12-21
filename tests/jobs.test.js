@@ -1046,6 +1046,12 @@ test('案件応募に手動で追加：重複・同じ日の確定は止め、�
   assert.strictEqual(ctx.manualApplyError_([other], slot, staff, { status: '応募' }), '');
   // LINE 未登録の人は名前で重複を見る
   assert.match(ctx.manualApplyError_([{ slotId: 'S-1', userId: '', name: '鈴木 一', status: '確定' }], slot, null, { status: '確定', name: '鈴木一' }), /すでに「確定」で入っています/);
+  // 取引先一覧から選んだ取引先は、同じ日にほかの日程で確定していても追加できる（同じ日程への重複は止める）
+  const partnerOther = { slotId: 'T-1', userId: '', name: '株式会社テスト', status: '確定', date: '2026/10/21', title: '物産展', start: '10:00', end: '15:00' };
+  const partnerReq = { status: '確定', name: '株式会社テスト' };
+  assert.match(ctx.manualApplyError_([partnerOther], slot, null, partnerReq), /同じ日（2026\/10\/21）に「物産展」/); // 取引先でない名前として扱うと止まる
+  assert.strictEqual(ctx.manualApplyError_([partnerOther], slot, null, partnerReq, true), '');
+  assert.match(ctx.manualApplyError_([Object.assign({}, partnerOther, { slotId: 'S-1' })], slot, null, partnerReq, true), /すでに「確定」で入っています/);
 
   const rec = plain(ctx.manualApplyRecord_(slot, staff, { status: '確定', notify: true }, '2026/10/19 12:34:56'));
   assert.deepStrictEqual([rec.name, rec.userId, rec.payUnit, rec.payRate, rec.notifiedAt, rec.adminMemo, rec.date, rec.start],

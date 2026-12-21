@@ -1225,8 +1225,11 @@ function applyTimeChanges_(apps, slots) {
 
 // ---- 「案件応募」に手で追加する（ManualApply.html） ----
 
-/** 手で追加する応募 → 追加できない理由（なければ ''）。staff は「スタッフ登録」の行（LINE 未登録の人は null） */
-function manualApplyError_(apps, slot, staff, req) {
+/**
+ * 手で追加する応募 → 追加できない理由（なければ ''）。staff は「スタッフ登録」の行（LINE 未登録の人は null）。
+ * isPartner：名前が「取引先一覧」の取引先（会社として人を出してもらう）。同じ日にほかの日程で確定していても追加できる
+ */
+function manualApplyError_(apps, slot, staff, req, isPartner) {
   if (!slot) return '日程を選んでください（「案件一覧」に見つかりません）';
   if (req.status !== APPLY_STATUS.APPLIED && req.status !== APPLY_STATUS.CONFIRMED) return '状態は「応募」か「確定」を選んでください';
   if (!staff && !str_(req.name)) return 'スタッフを選ぶか、名前を入れてください';
@@ -1236,7 +1239,7 @@ function manualApplyError_(apps, slot, staff, req) {
   };
   var dup = apps.filter(function (a) { return a.slotId === slot.slotId && same(a) && a.status !== APPLY_STATUS.CANCELLED; })[0];
   if (dup) return name + ' さんは、この日程（' + str_(dup.date) + ' ' + appTimeText_(dup) + '）にすでに「' + dup.status + '」で入っています';
-  if (req.status === APPLY_STATUS.CONFIRMED) {
+  if (req.status === APPLY_STATUS.CONFIRMED && !isPartner) {
     var day = function (a) { var d = parseYmd_(a.date); return d ? ymd_(d) : str_(a.date); };
     var other = apps.filter(function (a) { return a.status === APPLY_STATUS.CONFIRMED && same(a) && day(a) === day(slot); })[0];
     if (other) return name + ' さんは ' + confirmConflictMemo_(other);
