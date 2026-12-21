@@ -623,7 +623,8 @@ test('以前の「案件一覧」の列を今の形にする：服装／持ち�
   // 今の列の並び（新しく作るシート）：場所の右に住所・アクセス、持ち物の右にその他備考、「支払い」はない
   const labels = plain(c.COLUMNS[c.JOB_SHEET].map((x) => x[1]));
   assert.deepStrictEqual(labels.slice(2, 4), ['場所', '住所・アクセス']);
-  assert.deepStrictEqual(labels.slice(12, 16), ['服装', '持ち物', 'その他備考', '単位']);
+  assert.deepStrictEqual(labels.slice(13, 17), ['服装', '持ち物', 'その他備考', '単位']);
+  assert.deepStrictEqual(labels.slice(6, 8), ['日程', '月']);
   assert.strictEqual(labels[labels.indexOf('集合場所') + 1], '集合備考');
   assert.ok(!labels.includes('備考'));
   assert.ok(!labels.includes('支払い'));
@@ -783,15 +784,15 @@ test('以前の「案件応募」：G列「時間」を「開始時間」「終�
   assert.strictEqual(grid[0].length, 10);
   // 「案件応募」は応募の管理だけ：氏名・電話番号・状態・取引先・タイトル・場所・予定の時間、右端に応募日時・枠ID・案件ID
   const fresh = plain(c.COLUMNS[c.APPLY_SHEET].map((x) => x[1]));
-  assert.deepStrictEqual(fresh.slice(0, 9), ['氏名', '電話番号', '状態', '取引先', 'タイトル', '場所', '日程', '開始予定時間', '終了予定時間']);
+  assert.deepStrictEqual(fresh.slice(0, 10), ['氏名', '電話番号', '状態', '取引先', 'タイトル', '場所', '日程', '月', '開始予定時間', '終了予定時間']);
   assert.ok(!fresh.includes('勤務ステータス') && !fresh.includes('給与額'));
   assert.deepStrictEqual(fresh.slice(-3), ['応募日時', '枠ID', '案件ID']);
   // 「出勤者リスト」：確定した人の勤務・給与・請求
   const att = plain(c.COLUMNS[c.ATTEND_SHEET].map((x) => x[1]));
-  assert.deepStrictEqual(att.slice(0, 10), ['氏名', '電話番号', '状態', '勤務ステータス', '取引先', 'タイトル', '場所', '日程', '開始予定時間', '終了予定時間']);
-  assert.deepStrictEqual(att.slice(10, 27), ['勤務開始時間', '勤務終了時間', '休憩時間', '実働時間', '時間外（時間）', '深夜（時間）', '給与形態', '単価',
+  assert.deepStrictEqual(att.slice(0, 11), ['氏名', '電話番号', '状態', '勤務ステータス', '取引先', 'タイトル', '場所', '日程', '月', '開始予定時間', '終了予定時間']);
+  assert.deepStrictEqual(att.slice(11, 28), ['勤務開始時間', '勤務終了時間', '休憩時間', '実働時間', '時間外（時間）', '深夜（時間）', '給与形態', '単価',
     '基本給', '時間外割増', '深夜割増', '給与額', '手当', '交通費（往復）', '所得税（丙欄）', '振込総額', '給与振込日']);
-  assert.deepStrictEqual(att.slice(27, 35), ['請求単価', '請求開始時間', '請求終了時間', '請求時間', '請求額（自動）', '請求額（手入力）', '交通費・食費（請求）', '請求合計']);
+  assert.deepStrictEqual(att.slice(28, 36), ['請求単価', '請求開始時間', '請求終了時間', '請求時間', '請求額（自動）', '請求額（手入力）', '交通費・食費（請求）', '請求合計']);
   assert.deepStrictEqual(att.slice(-3), ['出勤者リストに追加した日時', '枠ID', '案件ID']);
   // 選択肢：状態は4つ、勤務ステータスは8つ
   assert.deepStrictEqual(Object.values(plain(c.APPLY_STATUS)), ['応募', '確定', '見送り', '辞退']);
@@ -1565,4 +1566,14 @@ test('以前の「案件応募」を「案件応募」と「出勤者リスト�
   // 2回目は何もしない（もう分けてある）
   assert.strictEqual(c.migrateToAttendance_(ss), 0);
   assert.strictEqual(appended.length, 3);
+});
+
+test('日程の右に「月」：2026/12 の形で自動で入れる', () => {
+  assert.strictEqual(ctx.monthOf_('2026/12/05'), '2026/12');
+  assert.strictEqual(ctx.monthOf_('2027/1/7'), '2027/01');
+  assert.strictEqual(ctx.monthOf_(new Date(2026, 9, 31)), '2026/10');
+  assert.strictEqual(ctx.monthOf_(''), '');
+  const next = plain(ctx.monthColumnValues_([['2026/12/05'], [''], ['2027/01/07']], [['2026/12'], [''], ['']]));
+  assert.deepStrictEqual(next, [['2026/12'], [''], ['2027/01']]);
+  assert.strictEqual(ctx.monthColumnValues_([['2026/12/05']], [['2026/12']]), null); // 変わらなければ書かない
 });

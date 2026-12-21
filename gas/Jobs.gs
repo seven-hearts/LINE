@@ -198,6 +198,23 @@ function parseYmd_(s) {
   return d.getMonth() === m[2] - 1 ? d : null;
 }
 
+/** 日程 → 「2026/12」（読めなければ ''） */
+function monthOf_(date) {
+  var d = parseYmd_(date);
+  return d ? d.getFullYear() + '/' + pad2_(d.getMonth() + 1) : '';
+}
+
+/** 日程の列の値から「月」の列の値を作る。変わる行があれば新しい列の値（2次元）、なければ null */
+function monthColumnValues_(dates, months) {
+  var changed = false;
+  var out = dates.map(function (d, i) {
+    var m = str_(d[0]) || Object.prototype.toString.call(d[0]) === '[object Date]' ? monthOf_(d[0]) : '';
+    if (m !== str_(months[i][0])) changed = true;
+    return [m];
+  });
+  return changed ? out : null;
+}
+
 /** 「8:30」「08:30」「8時30分」→ 「08:30」（不正なら ''） */
 function normalizeTime_(s) {
   if (Object.prototype.toString.call(s) === '[object Date]') return pad2_(s.getHours()) + ':' + pad2_(s.getMinutes());

@@ -66,6 +66,7 @@ function setupJobSheets_(ss) {
   syncAttendance_();
   fillApplyPayTerms_();
   recalcAllPay_();
+  fillMonths_();
 }
 
 /** 「案件一覧」の「備考」を「その他備考」にする（中身はそのまま。「集合備考」は新しい空の列として足す） */
@@ -205,6 +206,10 @@ function appendRecords_(sheetName, recs) {
   var header = headerMap_(sh);
   var width = sh.getLastColumn();
   var values = recs.map(function (rec) {
+    // 「月」の列があるシートは、日程から年月を入れる
+    if (header['月'] !== undefined && rec.date !== undefined && rec.month === undefined && hasColumnKey_(sheetName, 'month')) {
+      rec.month = monthOf_(rec.date);
+    }
     var v = new Array(width).fill('');
     Object.keys(rec).forEach(function (k) {
       var i = header[labelOf_(sheetName, k)];
@@ -217,6 +222,25 @@ function appendRecords_(sheetName, recs) {
   if (need > 0) sh.insertRowsAfter(sh.getMaxRows(), need); // 書式と入力規則は上の行から引き継がれる
   sh.getRange(start, 1, values.length, width).setValues(values);
   return start;
+}
+
+function hasColumnKey_(sheetName, key) {
+  return (COLUMNS[sheetName] || []).some(function (c) { return c[0] === key; });
+}
+
+/** 「案件一覧」「案件応募」「出勤者リスト」の「月」の列を、日程に合わせて入れ直す（変わったときだけ書く） */
+function fillMonths_() {
+  [JOB_SHEET, APPLY_SHEET, ATTEND_SHEET].forEach(function (name) {
+    var sh = spreadsheet_().getSheetByName(name);
+    if (!sh || sh.getLastRow() < 2) return;
+    var h = headerMap_(sh);
+    if (h['日程'] === undefined || h['月'] === undefined) return;
+    var n = sh.getLastRow() - 1;
+    var dates = sh.getRange(2, h['日程'] + 1, n, 1).getValues();
+    var monthRange = sh.getRange(2, h['月'] + 1, n, 1);
+    var next = monthColumnValues_(dates, monthRange.getValues());
+    if (next) monthRange.setNumberFormat('@').setValues(next);
+  });
 }
 
 /** 指定した行の列だけを書き換える */
@@ -1482,6 +1506,11 @@ function runJobScheduler_(now) {
   var needed = ['勤務ステータス', '開始予定時間', '出発確認の送信日時', '担当者への通知日時', '終了確認の送信日時', '終了報告の日時'];
   if (needed.some(function (l) { return header[l] === undefined; })) return;
   syncApplyTimes_();
+  try {
+    fillMonths_(); // 日程を変えた・手で足した行の「月」
+  } catch (err) {
+    console.error('fill months failed', err && err.stack || err);
+  }
   try {
     syncAttendance_();
   } catch (err) {
