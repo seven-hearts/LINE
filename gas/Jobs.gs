@@ -1453,7 +1453,7 @@ function workEventSpec_(app, slot, sheetUrl) {
   return spec;
 }
 
-// ---- 売上ダッシュボード（取引先ごとの月次の売上） ----
+// ---- 売上ダッシュボード（取引先ごとの月次の売上：依頼と実績の比較） ----
 
 var SALES_DASHBOARD_SHEET = '売上ダッシュボード';
 var SALES_DASHBOARD_PAST_MONTHS = 12;  // 今月を含めて、さかのぼって表示する月数
@@ -1461,112 +1461,172 @@ var SALES_DASHBOARD_FUTURE_MONTHS = 6; // 先の月（予定の案件）は、�
 var NO_CLIENT = '（取引先なし）';
 
 /**
- * 「案件一覧」の行 → 取引先ごと・月ごとの売上（税抜）・延べ人数と、月ごとの請求の状況。
- * 月は「売上計上月」（空なら日程の月）。売上が空欄の行は金額に含めず、月ごとの件数を missing に数える。
- * nowYm は今月（「2026/11」）
+ * 取引先ごと・月ごとの「依頼」と「実績」。
+ * - 依頼売上・依頼人数：「案件一覧」の売上（単価 × 時間 × 依頼の人数）と人数
+ * - 実売上・稼働人数：「出勤者リスト」の確定の人の請求額（手入力があればその金額、なければ自動。交通費・食費は含めない）と人数。
+ *   欠勤で取消になった人は人数に入れず、請求額（手入力）があればキャンセル料として実売上に入れる
+ * 月は「案件一覧」の売上計上月（空なら日程の月）。金額が空欄の行は金額に含めず、月ごとの件数を数える。
+ * @param {Array} rows 「案件一覧」の行、attends 「出勤者リスト」の行、nowYm 今月（「2026/11」）
  */
-function salesDashboard_(rows, nowYm) {
+function salesDashboard_(rows, attends, nowYm) {
   var first = addMonths_(nowYm, -(SALES_DASHBOARD_PAST_MONTHS - 1));
   var limit = addMonths_(nowYm, SALES_DASHBOARD_FUTURE_MONTHS);
+  var slots = {};
+  rows.forEach(function (r) { if (str_(r.slotId)) slots[r.slotId] = r; });
+  var monthOf = function (r) { return ymOf_(r.salesMonth) || ymOf_(parseYmd_(r.date)); };
+  var inRange = function (ym) { return ym && ym >= first && ym <= limit; };
+
+  var reqRecs = [], actRecs = [];
   var last = nowYm;
-  var recs = [];
   rows.forEach(function (r) {
-    var ym = ymOf_(r.salesMonth) || ymOf_(parseYmd_(r.date));
-    if (!ym || ym < first || ym > limit) return;
+    var ym = monthOf(r);
+    if (!inRange(ym)) return;
     if (ym > last) last = ym;
-    recs.push({ ym: ym, r: r });
+    reqRecs.push({ ym: ym, r: r });
   });
+  (attends || []).forEach(function (a) {
+    var slot = slots[a.slotId] || {};
+    var ym = monthOf(slot) || ymOf_(parseYmd_(a.date));
+    if (!inRange(ym)) return;
+    var manual = str_(a.billManual) === '' ? null : toNum_(a.billManual);
+    var absent = ABSENT_STATUSES.indexOf(a.workStatus) >= 0;
+    var working = a.status === APPLY_STATUS.CONFIRMED && !absent;
+    var cancelFee = !working && absent && manual !== null && (a.status === APPLY_STATUS.CONFIRMED || a.status === ATTEND_CANCELLED);
+    if (!working && !cancelFee) return;
+    if (ym > last) last = ym;
+    actRecs.push({ ym: ym, a: a, slot: slot, people: working ? 1 : 0, amount: manual !== null ? manual : (working ? toNum_(a.billAuto) : null) });
+  });
+
   var months = [];
   for (var m = first; m <= last; m = addMonths_(m, 1)) months.push(m);
   var idx = {};
   months.forEach(function (ym, i) { idx[ym] = i; });
   var zeros = function () { return months.map(function () { return 0; }); };
+  var sum = function (arr) { return arr.reduce(function (s, v) { return s + v; }, 0); };
 
   var clients = {};
-  var monthTotal = zeros(), monthPeople = zeros(), missing = zeros();
+  var client = function (name) {
+    name = str_(name) || NO_CLIENT;
+    if (!clients[name]) clients[name] = { name: name, req: zeros(), reqPeople: zeros(), act: zeros(), actPeople: zeros() };
+    return clients[name];
+  };
+  var total = { req: zeros(), reqPeople: zeros(), act: zeros(), actPeople: zeros() };
+  var missingReq = zeros(), missingAct = zeros();
   var invoice = {};
   INVOICE_OPTIONS.forEach(function (o) { invoice[o] = zeros(); });
-  recs.forEach(function (x) {
-    var i = idx[x.ym], r = x.r;
-    var name = str_(r.client) || NO_CLIENT;
-    if (!clients[name]) clients[name] = { name: name, sales: zeros(), people: zeros(), total: 0, peopleTotal: 0 };
-    var c = clients[name];
-    var people = toNum_(r.headcount) || 0;
-    c.people[i] += people; c.peopleTotal += people; monthPeople[i] += people;
-    var sales = toNum_(r.sales);
-    if (sales === null) { missing[i]++; return; }
-    c.sales[i] += sales; c.total += sales; monthTotal[i] += sales;
-    var inv = INVOICE_OPTIONS.indexOf(str_(r.invoice)) >= 0 ? str_(r.invoice) : INVOICE_OPTIONS[0];
-    invoice[inv][i] += sales;
+
+  reqRecs.forEach(function (x) {
+    var i = idx[x.ym], c = client(x.r.client);
+    var people = toNum_(x.r.headcount) || 0;
+    c.reqPeople[i] += people; total.reqPeople[i] += people;
+    var sales = toNum_(x.r.sales);
+    if (sales === null) { missingReq[i]++; return; }
+    c.req[i] += sales; total.req[i] += sales;
   });
-  var list = Object.keys(clients).map(function (k) { return clients[k]; })
-    .sort(function (a, b) { return b.total - a.total || a.name.localeCompare(b.name, 'ja'); });
-  var grand = monthTotal.reduce(function (s, v) { return s + v; }, 0);
+  actRecs.forEach(function (x) {
+    var i = idx[x.ym], c = client(x.slot.client || x.a.client);
+    c.actPeople[i] += x.people; total.actPeople[i] += x.people;
+    if (x.amount === null) { missingAct[i]++; return; }
+    c.act[i] += x.amount; total.act[i] += x.amount;
+    var inv = INVOICE_OPTIONS.indexOf(str_(x.slot.invoice)) >= 0 ? str_(x.slot.invoice) : INVOICE_OPTIONS[0];
+    invoice[inv][i] += x.amount;
+  });
+
+  var list = Object.keys(clients).map(function (k) {
+    var c = clients[k];
+    c.reqTotal = sum(c.req); c.actTotal = sum(c.act); c.reqPeopleTotal = sum(c.reqPeople); c.actPeopleTotal = sum(c.actPeople);
+    return c;
+  }).sort(function (a, b) { return b.actTotal - a.actTotal || b.reqTotal - a.reqTotal || a.name.localeCompare(b.name, 'ja'); });
   return {
-    months: months, clients: list, monthTotal: monthTotal, monthPeople: monthPeople, grand: grand,
-    peopleGrand: monthPeople.reduce(function (s, v) { return s + v; }, 0),
-    invoice: invoice, missing: missing, nowYm: nowYm
+    months: months, clients: list, total: total, invoice: invoice, missingReq: missingReq, missingAct: missingAct, nowYm: nowYm,
+    grand: { req: sum(total.req), act: sum(total.act), reqPeople: sum(total.reqPeople), actPeople: sum(total.actPeople) }
   };
 }
 
 /**
  * ダッシュボードの表（2次元の配列）と書式の情報。
- * 1. 売上（税抜）：取引先 × 月、合計・構成比  2. 延べ人数  3. 請求の状況  4. 売上が空欄の行
+ * 1. 全体（月ごとの依頼と実績）2. 実売上 3. 依頼売上 4. 差額 5. 稼働人数 6. 依頼人数（取引先 × 月）7. 請求の状況 8. 金額が空欄の行
  */
 function salesDashboardRows_(d, updatedAt) {
-  var W = d.months.length + 3;
-  var rows = [], titles = [], heads = [], totals = [], money = [], counts = [], pct = [];
+  var n = d.months.length;
+  var W = n + 3;
+  var rows = [], titles = [], heads = [], totals = [], money = [], diffs = [], counts = [], pct = [], notes = [];
   function line(cells) {
     var r = cells.slice(0, W);
     while (r.length < W) r.push('');
     rows.push(r);
     return rows.length - 1;
   }
-  var monthHeads = d.months.slice();
   function sum(a) { return a.reduce(function (s, v) { return s + v; }, 0); }
+  function sub(a, b) { return a.map(function (v, i) { return v - b[i]; }); }
+  function rate(a, b) { return a.map(function (v, i) { return b[i] ? v / b[i] : ''; }); }
+  var monthHeads = d.months.slice();
 
-  titles.push(line(['取引先別 月次売上ダッシュボード（更新：' + updatedAt + '）']));
-  line(['「案件一覧」の売上（税抜）を、売上計上月（空なら日程の月）ごとに集計しています。毎朝自動で更新します。すぐに更新するときは、メニュー「セブンハーツ > 売上ダッシュボードを更新」を選んでください。']);
+  titles.push(line(['取引先別 月次売上ダッシュボード：依頼と実績（更新：' + updatedAt + '）']));
+  notes.push(line(['依頼：「案件一覧」の売上（単価 × 時間 × 依頼の人数）と人数。実績：「出勤者リスト」の確定の人の請求額（手入力があればその金額。交通費・食費は含めない）と稼働人数。どちらも税抜、売上計上月（空なら日程の月）ごと。']));
+  notes.push(line(['先の日程の実績は、今の確定の人と予定の時間での見込みです。毎朝自動で更新します。すぐに更新するときは、メニュー「セブンハーツ > 売上ダッシュボードを更新」を選んでください。']));
   line([]);
 
-  titles.push(line(['■ 売上（税抜）']));
-  heads.push(line(['取引先'].concat(monthHeads, ['合計', '構成比'])));
-  var salesFrom = rows.length;
-  d.clients.forEach(function (c) {
-    var r = line([c.name].concat(c.sales, [c.total, d.grand ? c.total / d.grand : 0]));
-    money.push([r, 2, d.months.length + 1]);
-    pct.push([r, W]);
-  });
-  var t = line(['合計'].concat(d.monthTotal, [d.grand, d.grand ? 1 : 0]));
-  totals.push(t); money.push([t, 2, d.months.length + 1]); pct.push([t, W]);
-  var chart = { headRow: salesFrom - 1, fromRow: salesFrom, toRow: t - 1, cols: d.months.length + 1 };
-  var prev = d.monthTotal.map(function (v, i) { return i ? d.monthTotal[i - 1] : null; });
-  var r2 = line(['前月比'].concat(d.monthTotal.map(function (v, i) { return prev[i] ? v / prev[i] - 1 : ''; }), ['', '']));
-  pct.push([r2, 2, d.months.length + 1]);
+  // 1. 全体
+  titles.push(line(['■ 全体（月ごと）']));
+  var overviewHead = line([''].concat(monthHeads, ['合計', '']));
+  heads.push(overviewHead);
+  var r;
+  r = line(['依頼売上'].concat(d.total.req, [d.grand.req, ''])); money.push([r, 2, n + 1]);
+  r = line(['実売上'].concat(d.total.act, [d.grand.act, ''])); money.push([r, 2, n + 1]);
+  r = line(['差額（実売上 − 依頼売上）'].concat(sub(d.total.act, d.total.req), [d.grand.act - d.grand.req, ''])); diffs.push([r, 2, n + 1]);
+  r = line(['依頼人数'].concat(d.total.reqPeople, [d.grand.reqPeople, ''])); counts.push([r, 2, n + 1]);
+  r = line(['稼働人数'].concat(d.total.actPeople, [d.grand.actPeople, ''])); counts.push([r, 2, n + 1]);
+  r = line(['充足率（稼働人数 ÷ 依頼人数）'].concat(rate(d.total.actPeople, d.total.reqPeople), [d.grand.reqPeople ? d.grand.actPeople / d.grand.reqPeople : '', '']));
+  pct.push([r, 2, n + 1]);
   line([]);
 
-  titles.push(line(['■ 延べ人数（案件一覧の人数の合計）']));
-  heads.push(line(['取引先'].concat(monthHeads, ['合計', ''])));
-  d.clients.forEach(function (c) { counts.push(line([c.name].concat(c.people, [c.peopleTotal, '']))); });
-  var tp = line(['合計'].concat(d.monthPeople, [d.peopleGrand, '']));
-  totals.push(tp); counts.push(tp);
-  line([]);
+  // 2〜6. 取引先 × 月
+  var charts = [{ headRow: overviewHead, toRow: overviewHead + 2, cols: n + 1, stacked: false, title: '月ごとの依頼売上と実売上（税抜）' }];
+  function clientTable(title, key, totalArr, kind, withShare) {
+    titles.push(line(['■ ' + title]));
+    var h = line(['取引先'].concat(monthHeads, ['合計', withShare ? '構成比' : '']));
+    heads.push(h);
+    var grand = sum(totalArr);
+    d.clients.forEach(function (c) {
+      var vals = typeof key === 'function' ? key(c) : c[key];
+      var t = sum(vals);
+      var row = line([c.name].concat(vals, [t, withShare ? (grand ? t / grand : 0) : '']));
+      (kind === 'money' ? money : kind === 'diff' ? diffs : counts).push([row, 2, n + 1]);
+      if (withShare) pct.push([row, W]);
+    });
+    var tr = line(['合計'].concat(totalArr, [grand, withShare ? (grand ? 1 : 0) : '']));
+    totals.push(tr);
+    (kind === 'money' ? money : kind === 'diff' ? diffs : counts).push([tr, 2, n + 1]);
+    if (withShare) pct.push([tr, W]);
+    line([]);
+    return { head: h, last: tr - 1 };
+  }
+  var actTable = clientTable('実売上（出勤者リスト）', 'act', d.total.act, 'money', true);
+  clientTable('依頼売上（案件一覧）', 'req', d.total.req, 'money', true);
+  clientTable('差額（実売上 − 依頼売上）', function (c) { return sub(c.act, c.req); }, sub(d.total.act, d.total.req), 'diff', false);
+  clientTable('稼働人数（出勤者リスト）', 'actPeople', d.total.actPeople, 'count', false);
+  clientTable('依頼人数（案件一覧）', 'reqPeople', d.total.reqPeople, 'count', false);
+  if (d.clients.length) charts.push({ headRow: actTable.head, toRow: actTable.last, cols: n + 1, stacked: true, title: '取引先別 月次の実売上（税抜）' });
 
-  titles.push(line(['■ 請求の状況（売上・税抜）']));
+  // 7. 請求の状況
+  titles.push(line(['■ 請求の状況（実売上・税抜。「案件一覧」の請求書の列）']));
   heads.push(line(['請求書'].concat(monthHeads, ['合計', ''])));
   INVOICE_OPTIONS.forEach(function (o) {
-    var r = line([o].concat(d.invoice[o], [sum(d.invoice[o]), '']));
-    money.push([r, 2, d.months.length + 1]);
+    var ir = line([o].concat(d.invoice[o], [sum(d.invoice[o]), '']));
+    money.push([ir, 2, n + 1]);
   });
   line([]);
 
-  if (sum(d.missing)) {
-    titles.push(line(['■ 売上が空欄の行（金額に含めていません。「案件一覧」で単価・人数・時間を確認してください）']));
-    heads.push(line(['', ].concat(monthHeads, ['合計', ''])));
-    counts.push(line(['行数'].concat(d.missing, [sum(d.missing), ''])));
+  // 8. 金額が空欄
+  if (sum(d.missingReq) || sum(d.missingAct)) {
+    titles.push(line(['■ 金額が空欄で、上の合計に入っていない行']));
+    heads.push(line([''].concat(monthHeads, ['合計', ''])));
+    counts.push([line(['依頼売上が空欄（案件一覧の行数）'].concat(d.missingReq, [sum(d.missingReq), ''])), 2, n + 1]);
+    counts.push([line(['請求額が空欄（出勤者リストの人数）'].concat(d.missingAct, [sum(d.missingAct), ''])), 2, n + 1]);
     line([]);
   }
-  return { rows: rows, width: W, titles: titles, heads: heads, totals: totals, money: money, counts: counts, pct: pct, chart: chart };
+  return { rows: rows, width: W, titles: titles, notes: notes, heads: heads, totals: totals, money: money, diffs: diffs, counts: counts, pct: pct, charts: charts };
 }
 
 // ---- 出勤者リスト（「案件応募」で確定した人） ----

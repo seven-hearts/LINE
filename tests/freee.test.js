@@ -145,46 +145,54 @@ test('freee に送る形（税抜・外税・御中）と、取引先の照合',
   assert.match(ctx.freeeErrorText_(400, { errors: [{ messages: ['請求書番号は必須です'] }] }), /請求書番号は必須です/);
 });
 
-test('売上ダッシュボード：取引先ごと・月ごとの売上と延べ人数、請求の状況', () => {
+test('売上ダッシュボード：依頼（案件一覧）と実績（出勤者リスト）を取引先・月ごとに比べる', () => {
   const rows = [
-    row({ client: 'A社', salesMonth: '2026/10', sales: 100000, headcount: 3, invoice: '入金済' }),
-    row({ client: 'A社', salesMonth: '2026/11', sales: '50,000', headcount: 2, invoice: '' }),
-    row({ client: 'B社', salesMonth: '', date: '2026/11/20', sales: 200000, headcount: 5, invoice: '発行済' }),
-    row({ client: 'B社', salesMonth: '2026/12', sales: 30000, headcount: 1 }),         // 先の月（予定）
-    row({ client: '', salesMonth: '2026/11', sales: 1000, headcount: 1 }),            // 取引先なし
-    row({ client: 'A社', salesMonth: '2026/11', sales: '', headcount: 4 }),            // 売上が空欄
-    row({ client: 'C社', salesMonth: '2025/11', sales: 999999, headcount: 9 }),       // 12か月より前は含めない
-    row({ client: 'C社', salesMonth: '2027/06', sales: 999999, headcount: 9 })        // 7か月以上先も含めない
+    row({ client: 'A社', slotId: 'A1', salesMonth: '2026/10', sales: 100000, headcount: 3, invoice: '入金済' }),
+    row({ client: 'A社', slotId: 'A2', salesMonth: '2026/11', sales: '50,000', headcount: 2, invoice: '' }),
+    row({ client: 'B社', slotId: 'B1', salesMonth: '', date: '2026/11/20', sales: 200000, headcount: 5, invoice: '発行済' }),
+    row({ client: 'B社', slotId: 'B2', salesMonth: '2026/12', sales: 30000, headcount: 1 }),   // 先の月（予定）
+    row({ client: 'A社', slotId: 'A3', salesMonth: '2026/11', sales: '', headcount: 4 }),      // 依頼売上が空欄
+    row({ client: 'C社', slotId: 'C1', salesMonth: '2025/11', sales: 999999, headcount: 9 }), // 12か月より前は含めない
+    row({ client: 'C社', slotId: 'C2', salesMonth: '2027/06', sales: 999999, headcount: 9 })  // 7か月以上先も含めない
   ];
-  const d = plain(ctx.salesDashboard_(rows, '2026/11'));
+  const t = (slotId, o) => Object.assign({ slotId, status: '確定', workStatus: '出勤', billAuto: '', billManual: '' }, o);
+  const attends = [
+    t('A1', { billAuto: 40000 }), t('A1', { billAuto: 40000 }),                 // A社 10月：依頼3人 → 稼働2人・80,000
+    t('A2', { billAuto: 25000, billManual: '30,000' }),                         // 手入力が優先
+    t('B1', { billAuto: 42000 }), t('B1', { billAuto: 42000 }), t('B1', { billAuto: 42000 }),
+    t('B1', { status: '取消', workStatus: '無断欠勤', billManual: 10000 }),      // 欠勤のキャンセル料：売上に入れ、人数には入れない
+    t('B1', { status: '取消', workStatus: '連絡欠勤' }),                         // 欠勤（手入力なし）：入れない
+    t('B1', { status: '取消', workStatus: '出勤', billAuto: 42000 }),            // 確定を取り消した人：入れない
+    t('A3', { billAuto: '' })                                                   // 請求額が空欄
+  ];
+  const d = plain(ctx.salesDashboard_(rows, attends, '2026/11'));
   assert.strictEqual(d.months.length, 13); // 2025/12〜2026/12
-  assert.strictEqual(d.months[0], '2025/12');
-  assert.strictEqual(d.months[12], '2026/12');
-  assert.deepStrictEqual(d.clients.map((c) => [c.name, c.total, c.peopleTotal]), [
-    ['B社', 230000, 6], ['A社', 150000, 9], ['（取引先なし）', 1000, 1]
-  ]);
   const i = (ym) => d.months.indexOf(ym);
-  assert.strictEqual(d.clients[1].sales[i('2026/10')], 100000);
-  assert.strictEqual(d.clients[1].sales[i('2026/11')], 50000);
-  assert.strictEqual(d.monthTotal[i('2026/11')], 251000);
-  assert.strictEqual(d.grand, 381000);
-  assert.strictEqual(d.missing[i('2026/11')], 1);
-  assert.strictEqual(d.invoice['入金済'][i('2026/10')], 100000);
-  assert.strictEqual(d.invoice['発行済'][i('2026/11')], 200000);
-  assert.strictEqual(d.invoice['未'][i('2026/11')], 51000);
+  const a = d.clients.find((c) => c.name === 'A社'), bb = d.clients.find((c) => c.name === 'B社');
+  assert.deepStrictEqual(d.clients.map((c) => c.name), ['B社', 'A社']); // 実売上の多い順
+  assert.deepStrictEqual([a.req[i('2026/10')], a.reqPeople[i('2026/10')], a.act[i('2026/10')], a.actPeople[i('2026/10')]], [100000, 3, 80000, 2]);
+  assert.deepStrictEqual([a.req[i('2026/11')], a.reqPeople[i('2026/11')], a.act[i('2026/11')], a.actPeople[i('2026/11')]], [50000, 6, 30000, 2]);
+  assert.deepStrictEqual([bb.req[i('2026/11')], bb.reqPeople[i('2026/11')], bb.act[i('2026/11')], bb.actPeople[i('2026/11')]], [200000, 5, 136000, 3]);
+  assert.deepStrictEqual([bb.req[i('2026/12')], bb.act[i('2026/12')]], [30000, 0]);
+  assert.deepStrictEqual(d.grand, { req: 380000, act: 246000, reqPeople: 15, actPeople: 7 });
+  assert.strictEqual(d.missingReq[i('2026/11')], 1);
+  assert.strictEqual(d.missingAct[i('2026/11')], 1);
+  assert.strictEqual(d.invoice['入金済'][i('2026/10')], 80000);
+  assert.strictEqual(d.invoice['発行済'][i('2026/11')], 136000);
+  assert.strictEqual(d.invoice['未'][i('2026/11')], 30000);
 
-  const t = plain(ctx.salesDashboardRows_(ctx.salesDashboard_(rows, '2026/11'), '2026/11/06 06:00'));
-  assert.strictEqual(t.width, 13 + 3);
-  const head = t.rows[t.heads[0]];
-  assert.deepStrictEqual([head[0], head[1], head[13], head[14], head[15]], ['取引先', '2025/12', '2026/12', '合計', '構成比']);
-  const b = t.rows.find((r) => r[0] === 'B社');
-  assert.strictEqual(b[14], 230000);
-  assert.ok(Math.abs(b[15] - 230000 / 381000) < 1e-9);
-  assert.ok(t.rows.some((r) => /売上が空欄の行/.test(r[0])));
-  assert.ok(t.rows.every((r) => r.length === t.width));
-  // 前月比（10月 100,000 → 11月 251,000）
-  const mom = t.rows.find((r) => r[0] === '前月比');
-  assert.ok(Math.abs(mom[1 + i('2026/11')] - 1.51) < 1e-9);
+  const tb = plain(ctx.salesDashboardRows_(ctx.salesDashboard_(rows, attends, '2026/11'), '2026/11/06 06:00'));
+  assert.ok(tb.rows.every((r) => r.length === tb.width));
+  const find = (label) => tb.rows.find((r) => r[0] === label);
+  assert.strictEqual(find('依頼売上')[1 + i('2026/11')], 250000);
+  assert.strictEqual(find('実売上')[1 + i('2026/11')], 166000);
+  assert.strictEqual(find('差額（実売上 − 依頼売上）')[1 + i('2026/11')], -84000);
+  assert.strictEqual(find('稼働人数')[1 + i('2026/11')], 5);
+  assert.ok(Math.abs(find('充足率（稼働人数 ÷ 依頼人数）')[1 + i('2026/11')] - 5 / 11) < 1e-9);
+  ['■ 実売上（出勤者リスト）', '■ 依頼売上（案件一覧）', '■ 差額（実売上 − 依頼売上）', '■ 稼働人数（出勤者リスト）', '■ 依頼人数（案件一覧）']
+    .forEach((title) => assert.ok(tb.rows.some((r) => r[0] === title), title));
+  assert.strictEqual(tb.charts.length, 2);
+  assert.ok(tb.rows.some((r) => r[0] === '請求額が空欄（出勤者リストの人数）'));
 });
 
 test('請求時間：請求開始〜請求終了（休憩は引かない）。空なら勤務の時間、それも空なら予定の時間', () => {
