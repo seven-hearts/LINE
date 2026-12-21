@@ -733,15 +733,30 @@ function jobMessages_(groups) {
 function applyRejectReason_(slot, staff, already, now) {
   if (!staff) return 'お仕事への応募は、スタッフ登録が済んだ方のみ受け付けています。';
   if (!slot) return 'この募集は見つかりませんでした。募集が終了した可能性があります。';
-  if (slot.recruit !== RECRUIT.OPEN) return slotLabel_(slot) + ' の「' + slot.title + '」は、募集を締め切りました。';
+  if (already) return slotLabel_(slot) + ' の「' + slot.title + '」には、すでに応募いただいています。結果をお待ちください。';
+  // 「募集終了」の枠への応募は、ここでは止めずに受け付けて見送りにする（applyRecord_）。日程が過ぎた枠は締め切り
   var d = parseYmd_(slot.date);
   if (d) {
     var startMin = minutesOf_(slot.start);
     var begins = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, startMin === null ? 0 : startMin);
     if (now >= begins) return slotLabel_(slot) + ' の「' + slot.title + '」は、募集を締め切りました。';
   }
-  if (already) return slotLabel_(slot) + ' の「' + slot.title + '」には、すでに応募いただいています。結果をお待ちください。';
   return '';
+}
+
+/** 応募を受け付けたときの「案件応募」の行。「募集終了」の枠なら、見送りにして見送りの連絡を送った記録を入れる */
+function applyRecord_(slot, staff, userId, now) {
+  var rec = {
+    appliedAt: now, status: APPLY_STATUS.APPLIED, slotId: slot.slotId, caseId: slot.caseId, title: slot.title,
+    client: str_(slot.client), place: str_(slot.place), date: slot.date, start: slot.start, end: slot.end,
+    name: fullName_(staff), phone: staff.phone, userId: userId
+  };
+  if (slot.recruit !== RECRUIT.OPEN) {
+    rec.status = APPLY_STATUS.DECLINED;
+    rec.notifiedAt = now;
+    rec.adminMemo = '[' + String(now).slice(5, 16) + '] 募集終了のため自動で見送り';
+  }
+  return rec;
 }
 
 function applyAcceptedText_(slot) {

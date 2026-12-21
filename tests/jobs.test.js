@@ -222,7 +222,18 @@ test('応募を受け付けるかの判定', () => {
   assert.match(ctx.applyRejectReason_(null, { userId: 'U1' }, false, before), /見つかりません/);
   assert.match(ctx.applyRejectReason_(slot, { userId: 'U1' }, true, before), /すでに応募/);
   assert.match(ctx.applyRejectReason_(slot, { userId: 'U1' }, false, new Date(2026, 9, 8, 8, 30)), /締め切りました/);
-  assert.match(ctx.applyRejectReason_(Object.assign({}, slot, { recruit: '募集終了' }), { userId: 'U1' }, false, before), /締め切りました/);
+  // 募集終了の枠は受け付けて、すぐに見送りにする
+  const closed = Object.assign({}, slot, { recruit: '募集終了' });
+  assert.strictEqual(ctx.applyRejectReason_(closed, { userId: 'U1' }, false, before), '');
+  assert.match(ctx.applyRejectReason_(closed, { userId: 'U1' }, true, before), /すでに応募/);
+  const staffRec = { userId: 'U1', lastName: '山田', firstName: '花子', phone: '090' };
+  const dec = plain(ctx.applyRecord_(closed, staffRec, 'U1', '2026/10/07 12:34:56'));
+  assert.deepStrictEqual([dec.status, dec.notifiedAt, dec.adminMemo], ['見送り', '2026/10/07 12:34:56', '[10/07 12:34] 募集終了のため自動で見送り']);
+  assert.match(ctx.applyDeclinedText_(dec), /定員に達したため/);
+  const ok = plain(ctx.applyRecord_(slot, staffRec, 'U1', 'x'));
+  assert.deepStrictEqual([ok.status, ok.notifiedAt], ['応募', undefined]);
+  const applyKeys = ctx.COLUMNS[ctx.APPLY_SHEET].map((c) => c[0]);
+  Object.keys(dec).forEach((k) => assert.ok(applyKeys.includes(k), '案件応募にない項目: ' + k));
 });
 
 test('応募・確定・見送りの文面', () => {

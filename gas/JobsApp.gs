@@ -734,14 +734,12 @@ function onJobPostback_(ev, userId, params) {
     if (reason) return reason;
 
     var s = slot.rec;
-    appendRecords_(APPLY_SHEET, [{
-      appliedAt: now_(), status: APPLY_STATUS.APPLIED, slotId: s.slotId, caseId: s.caseId, title: s.title,
-      client: str_(s.client), place: str_(s.place), date: s.date, start: s.start, end: s.end,
-      name: fullName_(staff), phone: staff.phone, userId: userId
-    }]);
+    var rec = applyRecord_(s, staff, userId, now_());
+    appendRecords_(APPLY_SHEET, [rec]);
     var count = apps.filter(function (x) { return x.rec.slotId === s.slotId && x.rec.status !== APPLY_STATUS.CANCELLED; }).length + 1;
     updateCells_(JOB_SHEET, slot.row, { applied: count });
-    return applyAcceptedText_(s);
+    // 「募集終了」の枠：すぐに見送りの連絡（担当者へのメールは送らない）
+    return rec.status === APPLY_STATUS.DECLINED ? applyDeclinedText_(rec) : applyAcceptedText_(s);
   });
   replyMessage_(ev.replyToken, [textMessage_(reply)]);
   if (reply.indexOf('応募を受け付けました') === 0) notifyAdmin_('案件への応募', fullName_(staff));
