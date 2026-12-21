@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    body { font-family: 'Meiryo', sans-serif; font-size: 14px; padding: 8px 12px; color: #222; }
+    p { line-height: 1.6; margin: 6px 0; }
+    .note { color: #666; font-size: 12px; }
+    button { margin-top: 12px; padding: 8px 18px; font-size: 14px; background: #1a73e8; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+    button:disabled { background: #9bb8e8; }
+    #msg { margin-top: 12px; white-space: pre-wrap; }
+    .err { color: #c5221f; }
+  </style>
+</head>
+<body>
+  <p>Indeed の応募者一覧からダウンロードした <b>CSV ファイル</b>を選んでください。</p>
+  <p class="note">氏名・ふりがな・電話番号・メール・住所の番地・生年月日は採用分析のファイルに保存しません（照合だけに使い、元に戻せない記号にします）。同じ応募は何度取り込んでも上書きされます。</p>
+  <input type="file" id="file" accept=".csv,text/csv">
+  <br>
+  <button id="go" disabled>取り込んで分析を更新</button>
+  <div id="msg"></div>
+<script>
+  var file = document.getElementById('file');
+  var go = document.getElementById('go');
+  var msg = document.getElementById('msg');
+  file.addEventListener('change', function () { go.disabled = !file.files.length; });
+
+  // Indeed の CSV は UTF-8 のことが多いが、Excel で保存し直すと Shift_JIS になるので両方読む
+  function decode(buf) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+    catch (e) { return new TextDecoder('shift_jis').decode(buf); }
+  }
+
+  go.addEventListener('click', function () {
+    var f = file.files[0];
+    if (!f) return;
+    go.disabled = true;
+    msg.className = '';
+    msg.textContent = '取り込んでいます…（1分ほどかかることがあります）';
+    var reader = new FileReader();
+    reader.onload = function () {
+      google.script.run
+        .withSuccessHandler(function (r) {
+          msg.innerHTML = '';
+          var p = document.createElement('p');
+          p.textContent = '取り込みました：今回 ' + r.imported + ' 件（保存済み合計 ' + r.total + ' 件）\n応募者 ' + r.applicants + ' 人、うち LINE 登録と照合できた人 ' + r.matched + ' 人';
+          var a = document.createElement('a');
+          a.href = r.url; a.target = '_blank'; a.textContent = '採用分析を開く';
+          msg.appendChild(p); msg.appendChild(a);
+        })
+        .withFailureHandler(function (e) {
+          msg.className = 'err';
+          msg.textContent = 'エラー：' + (e && e.message ? e.message : e);
+          go.disabled = false;
+        })
+        .importIndeedCsv(decode(reader.result));
+    };
+    reader.readAsArrayBuffer(f);
+  });
+</script>
+</body>
+</html>

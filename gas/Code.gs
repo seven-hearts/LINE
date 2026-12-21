@@ -100,7 +100,7 @@ function doPost(e) {
  * コードの版。コードを変えるたびに更新する。
  * checkSettings がウェブアプリ（デプロイ済み）の版と比べて、デプロイし忘れを見つける。
  */
-var APP_VERSION = '2026-12-21.23';
+var APP_VERSION = '2026-12-21.24';
 
 function doGet(e) {
   // 面接の予定の .ics ファイル（iPhone のカレンダーに追加する。Interview.gs）
@@ -200,6 +200,10 @@ function setup() {
   // 売上ダッシュボードを毎朝作り直す
   if (handlers.indexOf('updateSalesDashboard') < 0) {
     ScriptApp.newTrigger('updateSalesDashboard').timeBased().everyDays(1).atHour(MANUAL_SUMMARY_HOUR).create();
+  }
+  // 採用分析（別のスプレッドシート）を毎朝作り直す（まだ作っていなければ何もしない）
+  if (handlers.indexOf('refreshAnalyticsDaily') < 0) {
+    ScriptApp.newTrigger('refreshAnalyticsDaily').timeBased().everyDays(1).atHour(ANALYTICS_HOUR).create();
   }
 
   // カレンダーの権限をここで許可してもらう（許可がないと、1分ごとの自動処理でカレンダーに登録できない）
