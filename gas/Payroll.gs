@@ -65,7 +65,12 @@ function heiTax_(amount) {
  */
 function rowPayFields_(app) {
   var w = workPay_(app);
-  var f = { actualHours: w.actualHours, pay: w.pay, incomeTax: '', netPay: '', premium: hasPremium_(w) };
+  var known = w.actualHours !== '';
+  var f = {
+    actualHours: w.actualHours, overtimeHours: known ? w.overtimeHours : '', nightHours: known ? w.nightHours : '',
+    basePay: w.basePay, overtimePay: w.overtimePay, nightPay: w.nightPay, pay: w.pay,
+    incomeTax: '', netPay: '', premium: hasPremium_(w)
+  };
   var allowance = str_(app.allowance) === '' ? 0 : toNum_(app.allowance);
   var fare = str_(app.fare) === '' ? 0 : toNum_(app.fare);
   if (w.pay === '' || allowance === null || fare === null) return f;

@@ -47,7 +47,8 @@ function setupJobSheets_(ss) {
     SpreadsheetApp.newDataValidation().requireValueInList(statusValues, true).setAllowInvalid(false).build());
   var ah = headerMap_(apply);
   var acol = function (label) { return apply.getRange(2, ah[label] + 1, apply.getMaxRows() - 1, 1); };
-  ['交通費（往復）', '単価', '給与額', '手当', '所得税（丙欄）', '振込総額'].forEach(function (l) { acol(l).setNumberFormat('¥#,##0'); });
+  ['交通費（往復）', '単価', '基本給', '時間外割増', '深夜割増', '給与額', '手当', '所得税（丙欄）', '振込総額'].forEach(function (l) { acol(l).setNumberFormat('¥#,##0'); });
+  ['時間外（時間）', '深夜（時間）'].forEach(function (l) { acol(l).setNumberFormat('0.##'); });
   acol('実働時間').setNumberFormat('0.##');
   // 休憩時間は書式なしテキスト（「1:00」と入れても時刻に変わらないように）。時刻に変わってしまった値は文字に戻す
   acol('休憩時間').setNumberFormat('@');
@@ -847,7 +848,8 @@ function withDisplayTimes_(sh, header, firstRow, values) {
 function writePayRows_(sh, header, firstRow, values, timesShown) {
   if (!values.length) return;
   if (!timesShown) values = withDisplayTimes_(sh, header, firstRow, values);
-  var out = { '実働時間': [], '給与額': [], '所得税（丙欄）': [], '振込総額': [] };
+  var out = {};
+  PAY_OUTPUT_COLUMNS.forEach(function (c) { out[c[1]] = []; });
   var colors = [];
   values.forEach(function (v) {
     var app = rowToRecord_(APPLY_SHEET, header, v);
@@ -857,10 +859,7 @@ function writePayRows_(sh, header, firstRow, values, timesShown) {
       return;
     }
     var f = rowPayFields_(app);
-    out['実働時間'].push([f.actualHours]);
-    out['給与額'].push([f.pay]);
-    out['所得税（丙欄）'].push([f.incomeTax]);
-    out['振込総額'].push([f.netPay]);
+    PAY_OUTPUT_COLUMNS.forEach(function (c) { out[c[1]].push([f[c[0]]]); });
     colors.push(f.premium ? PREMIUM_COLOR : '');
   });
   Object.keys(out).forEach(function (l) {
@@ -927,7 +926,9 @@ function syncPayRows_() {
     var app = rowToRecord_(APPLY_SHEET, header, v);
     if (str_(app.paidOn)) return;
     var f = rowPayFields_(app);
-    if (same(app.actualHours, f.actualHours) && same(app.pay, f.pay) && same(app.incomeTax, f.incomeTax) && same(app.netPay, f.netPay)) return;
+    // 列があるものだけ比べる（setup 前で列がないものは比べない）
+    var ok = PAY_OUTPUT_COLUMNS.every(function (c) { return header[c[1]] === undefined || same(app[c[0]], f[c[0]]); });
+    if (ok) return;
     writePayRows_(sh, header, k + 2, [v], true);
     fixed++;
   });

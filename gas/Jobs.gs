@@ -19,7 +19,14 @@ var APPLY_STATUS = {
 /** 「案件応募」で、実働時間・給与額の計算に使う列（ここを編集すると計算し直す） */
 var PAY_INPUT_LABELS = ['勤務ステータス', '勤務開始時間', '勤務終了時間', '休憩時間', '給与形態', '単価', '手当', '交通費（往復）'];
 /** 実際の勤務・給与の列（「終了予定時間」の右に並べる） */
-var APPLY_WORK_LABELS = ['勤務開始時間', '勤務終了時間', '休憩時間', '実働時間', '給与形態', '単価', '給与額', '手当', '所得税（丙欄）', '振込総額', '給与振込日'];
+var APPLY_WORK_LABELS = ['勤務開始時間', '勤務終了時間', '休憩時間', '実働時間', '時間外（時間）', '深夜（時間）', '給与形態', '単価',
+  '基本給', '時間外割増', '深夜割増', '給与額', '手当', '所得税（丙欄）', '振込総額', '給与振込日'];
+/** 「案件応募」で自動で計算して書き込む列（rowPayFields_ のキー → 見出し） */
+var PAY_OUTPUT_COLUMNS = [
+  ['actualHours', '実働時間'], ['overtimeHours', '時間外（時間）'], ['nightHours', '深夜（時間）'],
+  ['basePay', '基本給'], ['overtimePay', '時間外割増'], ['nightPay', '深夜割増'], ['pay', '給与額'],
+  ['incomeTax', '所得税（丙欄）'], ['netPay', '振込総額']
+];
 
 /** 「案件応募」の勤務ステータス（状態の隣の列）。確定した人の当日までの進み具合 */
 var WORK_STATUS = {
@@ -381,16 +388,17 @@ function nightMinutes_(s, e) {
 }
 
 /**
- * 「案件応募」の1行 → 実働時間と給与額（わからなければ ''）、時間外・深夜の時間。
+ * 「案件応募」の1行 → 実働時間・時間外と深夜の時間・基本給・時間外割増・深夜割増・給与額（わからなければ ''）。
  * 実働時間 = 勤務終了 − 勤務開始 − 休憩（日をまたぐ勤務も）。
- * 時給：単価 × 実働時間 に、8時間を超えた分（時間外）と22時〜5時の分（深夜）をそれぞれ25%増しで足す（1円未満四捨五入）。
+ * 時給：基本給 = 単価 × 実働時間、時間外割増 = 単価 × 25% × 8時間を超えた時間、深夜割増 = 単価 × 25% × 22時〜5時の時間
+ *   （それぞれ1円未満四捨五入。時間外で深夜の時間は両方に入るので50%増しになる）。給与額 = 3つの合計。
  *   休憩は時間外・深夜の時間帯の外でとったものとして、時間外は勤務の最後の時間とみなす。
- * 日給：単価（割増はなし）。欠勤の人は0円。
+ * 日給：基本給 = 単価（割増はなし）。欠勤の人は0円。
  */
 function workPay_(app) {
   var s = minutesOf_(app.actualStart), e = minutesOf_(app.actualEnd);
   var brk = breakHours_(app.actualBreak);
-  var r = { actualHours: '', pay: '', overtimeHours: 0, nightHours: 0 };
+  var r = { actualHours: '', pay: '', overtimeHours: 0, nightHours: 0, basePay: '', overtimePay: '', nightPay: '' };
   var workMin = null;
   if (s !== null && e !== null && brk !== null) {
     if (e <= s) e += 1440;
@@ -401,12 +409,15 @@ function workPay_(app) {
     r.nightHours = round2_(Math.min(nightMinutes_(s, e), workMin) / 60);
   }
   var rate = toNum_(app.payRate);
-  if (ABSENT_STATUSES.indexOf(app.workStatus) >= 0) r.pay = 0;
+  var set = function (base, ot, night) {
+    r.basePay = base; r.overtimePay = ot; r.nightPay = night; r.pay = base + ot + night;
+  };
+  if (ABSENT_STATUSES.indexOf(app.workStatus) >= 0) set(0, 0, 0);
   else if (rate !== null && app.payUnit === '時給' && workMin !== null) {
     var ot = Math.max(0, workMin - OVERTIME_AFTER_HOURS * 60);
     var night = Math.min(nightMinutes_(s, e), workMin);
-    r.pay = Math.round(rate * (workMin + PREMIUM_RATE * ot + PREMIUM_RATE * night) / 60);
-  } else if (rate !== null && app.payUnit === '日給') r.pay = rate;
+    set(Math.round(rate * workMin / 60), Math.round(rate * PREMIUM_RATE * ot / 60), Math.round(rate * PREMIUM_RATE * night / 60));
+  } else if (rate !== null && app.payUnit === '日給') set(rate, 0, 0);
   return r;
 }
 

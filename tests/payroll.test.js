@@ -157,15 +157,20 @@ test('案件応募の1行：所得税（丙欄）と振込総額', () => {
     actualStart: '09:00', actualEnd: '18:00', actualBreak: 1, payUnit: '時給', payRate: 1500, workStatus: '出勤', allowance: '', fare: ''
   }, o)));
   // 1500×8 = 12,000 → 丙欄 79円
-  assert.deepStrictEqual(f({ fare: 1060 }), { actualHours: 8, pay: 12000, incomeTax: 79, netPay: 12000 - 79 + 1060, premium: false });
+  assert.deepStrictEqual(f({ fare: 1060 }), { actualHours: 8, overtimeHours: 0, nightHours: 0, basePay: 12000, overtimePay: 0, nightPay: 0,
+    pay: 12000, incomeTax: 79, netPay: 12000 - 79 + 1060, premium: false });
   // 手当は課税（12,500 → 98円）、交通費は非課税
-  assert.deepStrictEqual(f({ allowance: 500, fare: '1,060' }), { actualHours: 8, pay: 12000, incomeTax: 98, netPay: 12500 - 98 + 1060, premium: false });
+  const g = (o) => { const r = f(o); return { pay: r.pay, incomeTax: r.incomeTax, netPay: r.netPay, premium: r.premium }; };
+  assert.deepStrictEqual(g({ allowance: 500, fare: '1,060' }), { pay: 12000, incomeTax: 98, netPay: 12500 - 98 + 1060, premium: false });
   // 9時間：1500×9 + 1500×0.25×1 = 13,875 → 丙欄 144円、割増あり
-  assert.deepStrictEqual(f({ actualBreak: '' }), { actualHours: 9, pay: 13875, incomeTax: 144, netPay: 13875 - 144, premium: true });
+  // 割増の内訳：基本給 1500×9 = 13,500、時間外割増 1500×25%×1 = 375
+  assert.deepStrictEqual(f({ actualBreak: '' }), { actualHours: 9, overtimeHours: 1, nightHours: 0, basePay: 13500, overtimePay: 375, nightPay: 0,
+    pay: 13875, incomeTax: 144, netPay: 13875 - 144, premium: true });
   // 9,800円未満は0円
   assert.strictEqual(f({ payRate: 1100 }).incomeTax, 0);
   // 給与額がない・交通費が数字でない → 空
-  assert.deepStrictEqual(f({ actualEnd: '' }), { actualHours: '', pay: '', incomeTax: '', netPay: '', premium: false });
+  assert.deepStrictEqual(f({ actualEnd: '' }), { actualHours: '', overtimeHours: '', nightHours: '', basePay: '', overtimePay: '', nightPay: '',
+    pay: '', incomeTax: '', netPay: '', premium: false });
   assert.strictEqual(f({ fare: '電車' }).netPay, '');
 });
 
@@ -219,7 +224,8 @@ test('1分ごとの給与の見直し：合っていない行だけ計算し直�
   const shifted = (h, m) => new Date(1899, 11, 30, h, m + 18, 59);
   const grid = [
     labels,
-    row({ actualStart: '9:00', actualEnd: '18:00', actualBreak: 1, payUnit: '時給', payRate: 1200, actualHours: 8, pay: 9600, incomeTax: 0, netPay: 9600 }), // 合っている
+    row({ actualStart: '9:00', actualEnd: '18:00', actualBreak: 1, payUnit: '時給', payRate: 1200, actualHours: 8, overtimeHours: 0, nightHours: 0,
+      basePay: 9600, overtimePay: 0, nightPay: 0, pay: 9600, incomeTax: 0, netPay: 9600 }), // 合っている
     row({ actualStart: '9:00', actualEnd: '19:00', actualBreak: 1, payUnit: '時給', payRate: 1200, actualHours: 8, pay: 9600, incomeTax: 0, netPay: 9600 }), // 勤務終了を変えたのに古いまま
     row({ actualStart: shifted(14, 0), actualEnd: shifted(22, 0), actualBreak: 1, payUnit: '時給', payRate: 1200 }), // 時刻の書式
     row({ actualStart: '9:00', actualEnd: '19:00', actualBreak: 1, payUnit: '時給', payRate: 1200, actualHours: 8, pay: 9600, paidOn: '2026/11/25' }) // 振込済み
@@ -247,4 +253,26 @@ test('1分ごとの給与の見直し：合っていない行だけ計算し直�
   assert.strictEqual(get(3, 'pay'), 8400);
   assert.strictEqual(get(4, 'pay'), 9600);                     // 振込済みは変えない
   assert.strictEqual(c.syncPayRows_(), 0);                     // 2回目は直すものがない
+});
+
+test('給与額の内訳：基本給・時間外割増・深夜割増の合計が給与額', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Shift.gs', 'Jobs.gs', 'Payroll.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const w = (o) => plain(c.workPay_(Object.assign({ actualBreak: 1, payUnit: '時給', payRate: 1200, workStatus: '出勤' }, o)));
+  // 14:00〜24:00（休憩1時間）：実働9時間、時間外1時間、深夜2時間（23〜24時は両方で50%増し）
+  const r = w({ actualStart: '14:00', actualEnd: '24:00' });
+  assert.deepStrictEqual([r.basePay, r.overtimePay, r.nightPay, r.pay], [10800, 300, 600, 11700]);
+  // 22:00〜翌7:00（休憩1時間）：実働8時間、深夜7時間
+  const n = w({ actualStart: '22:00', actualEnd: '7:00' });
+  assert.deepStrictEqual([n.overtimeHours, n.nightHours, n.basePay, n.overtimePay, n.nightPay, n.pay], [0, 7, 9600, 0, 2100, 11700]);
+  // 日給は割増なし・欠勤は0円
+  assert.deepStrictEqual((({ basePay, overtimePay, nightPay, pay }) => [basePay, overtimePay, nightPay, pay])(w({ payUnit: '日給', payRate: 10000, actualStart: '9:00', actualEnd: '23:00' })), [10000, 0, 0, 10000]);
+  assert.deepStrictEqual((({ basePay, overtimePay, nightPay, pay }) => [basePay, overtimePay, nightPay, pay])(w({ workStatus: '無断欠勤', actualStart: '9:00', actualEnd: '18:00' })), [0, 0, 0, 0]);
+  // いつも 基本給 + 時間外割増 + 深夜割増 = 給与額（1155円・端数あり）
+  for (const [s, e] of [['8:10', '19:47'], ['13:05', '23:55'], ['21:30', '6:15']]) {
+    const x = w({ actualStart: s, actualEnd: e, payRate: '1,155' });
+    assert.strictEqual(x.basePay + x.overtimePay + x.nightPay, x.pay, s + '〜' + e);
+  }
 });
