@@ -818,7 +818,7 @@ Apps Script に `gas/Payroll.gs` を `Payroll` という名前のスクリプト
 3. ウェブアプリを新しい版でデプロイし直す（URL は変わりません）
 4. 1分以内に、1分ごとの自動処理が新しい版に気づいて **`setup` を1回だけ自動で実行**する（列の追加・並べ替えなど。手で `setup` しなくてよい）
 
-結果は GitHub の「Actions」タブ →「Apps Script に反映」で確認できます（緑のチェックなら反映済み）。手で動かすときは、同じ画面の「Run workflow」を押します。
+結果は GitHub の「Actions」タブ →「Apps Script に反映」で確認できます（緑のチェックなら反映済み）。「Run workflow」ボタン（手で動かすボタン）は、このワークフローが GitHub の既定のブランチに入るまでは表示されません。それまでは、`GAS_DEPLOY_BRANCH` のブランチに `gas/` の変更を push すると動きます。
 
 ### 準備（最初に1回だけ）
 
@@ -835,7 +835,7 @@ Apps Script に `gas/Payroll.gs` を `Payroll` という名前のスクリプト
      - `GAS_SCRIPT_ID`：2. のスクリプト ID
      - `GAS_DEPLOYMENT_ID`：3. のデプロイ ID（空にすると、ファイルは送るがデプロイはしない）
      - `GAS_DEPLOY_BRANCH`：反映するブランチの名前（今は `claude/gracious-bardeen-yjylh7`）
-6. 「Actions」タブ →「Apps Script に反映」→「Run workflow」（ブランチは 5. と同じもの）で試す
+6. Claude に「登録しました」と伝える（Claude が `gas/` の小さな変更を push すると動きます）。1〜2分後に https://github.com/seven-hearts/LINE/actions/workflows/deploy-gas.yml のいちばん上の行に緑のチェックが付けば完了
 
 ### 注意
 
