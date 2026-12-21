@@ -1152,10 +1152,13 @@ function manualApplyAdd(req) {
       var label = slot ? slotLabel_(slot.rec) + ' ' + str_(slot.rec.title) : id;
       var error = manualApplyError_(apps, slot && slot.rec, staff, req, isPartner);
       if (error) return { label: label, error: error };
-      var rec = manualApplyRecord_(slot.rec, staff, req, now_());
-      var row = appendRecords_(APPLY_SHEET, [rec]);
-      apps.push(rec); // 同じ日に2つ確定にしないよう、続きの判定に入れる
-      return { label: label, row: row, rec: rec };
+      // 取引先は人数分の行を入れる（1行＝1人）
+      var count = isPartner ? Math.max(1, Math.min(30, Math.floor(Number(req.count) || 1))) : 1;
+      var recs = [];
+      for (var n = 0; n < count; n++) recs.push(manualApplyRecord_(slot.rec, staff, req, now_()));
+      var row = appendRecords_(APPLY_SHEET, recs);
+      recs.forEach(function (rec) { apps.push(rec); }); // 同じ日に2つ確定にしないよう、続きの判定に入れる
+      return { label: label + (count > 1 ? '（' + count + '人）' : ''), row: row, rec: recs[0] };
     });
     recountSlots_(); // 「案件一覧」の応募人数・確定人数
     syncAttendance_(); // 確定で追加した人を「出勤者リスト」に

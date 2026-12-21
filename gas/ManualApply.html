@@ -55,6 +55,7 @@
     <span class="hint">または</span>
     <input type="text" id="name" placeholder="氏名を入力（例：山田 太郎）" style="width:220px">
     <input type="text" id="phone" placeholder="電話番号（任意）" style="width:180px">
+    <label id="countLabel" style="display:none">人数 <input type="number" id="count" min="1" max="30" value="1" style="width:60px"> 人</label>
     <span class="hint">LINE の連絡は送れません。</span>
   </div>
 
@@ -136,8 +137,10 @@ $('showPast').onchange = renderSlots;
 $('slotClear').onclick = function () { chosenSlots = {}; renderSlots(); };
 $('staffSearch').oninput = renderStaff;
 // 取引先を選ぶと名前の欄に入る（手で入力し直すと、取引先の選択は外れる）
-$('partnerPick').onchange = function () { $('name').value = this.value; };
-$('name').oninput = function () { if ($('partnerPick').value !== this.value) $('partnerPick').value = ''; };
+// 取引先を選んだときだけ「人数」を出す（取引先は同じ日程に何人でも出せる）
+function updateCount() { $('countLabel').style.display = $('partnerPick').value ? '' : 'none'; }
+$('partnerPick').onchange = function () { $('name').value = this.value; updateCount(); };
+$('name').oninput = function () { if ($('partnerPick').value !== this.value) $('partnerPick').value = ''; updateCount(); };
 document.addEventListener('change', function (e) {
   if (e.target.name === 'staff') { chosenStaff = e.target.value; renderStaff(); }
   if (e.target.name === 'slot') { if (e.target.checked) chosenSlots[e.target.value] = true; else delete chosenSlots[e.target.value]; renderSlots(); }
@@ -155,6 +158,7 @@ $('add').onclick = function () {
     req.name = $('name').value.trim();
     req.phone = $('phone').value.trim();
     if (!req.name) return showMsg('名前を入れてください');
+    if ($('partnerPick').value) req.count = Number($('count').value) || 1;
   }
   $('add').disabled = true;
   google.script.run.withSuccessHandler(function (r) {
@@ -163,6 +167,8 @@ $('add').onclick = function () {
     chosenStaff = '';
     $('name').value = '';
     $('partnerPick').value = '';
+    $('count').value = 1;
+    updateCount();
     $('phone').value = '';
     renderStaff();
   }).withFailureHandler(function (e) { $('add').disabled = false; showMsg(e.message); }).manualApplyAdd(req);

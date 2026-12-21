@@ -1268,7 +1268,8 @@ function manualApplyError_(apps, slot, staff, req, isPartner) {
   var same = function (a) {
     return staff ? a.userId === staff.userId : !a.userId && clientKey_(a.name) === clientKey_(name);
   };
-  var dup = apps.filter(function (a) { return a.slotId === slot.slotId && same(a) && a.status !== APPLY_STATUS.CANCELLED; })[0];
+  // 取引先は同じ日程に何人でも出せるので、2回目の追加も止めない
+  var dup = !isPartner && apps.filter(function (a) { return a.slotId === slot.slotId && same(a) && a.status !== APPLY_STATUS.CANCELLED; })[0];
   if (dup) return name + ' さんは、この日程（' + str_(dup.date) + ' ' + appTimeText_(dup) + '）にすでに「' + dup.status + '」で入っています';
   if (req.status === APPLY_STATUS.CONFIRMED && !isPartner) {
     var day = function (a) { var d = parseYmd_(a.date); return d ? ymd_(d) : str_(a.date); };
@@ -1659,16 +1660,23 @@ function attendRecord_(app, slot, now) {
  * @return {{add: Array, update: Array<{row: number, fields: Object}>}}
  */
 function attendanceChanges_(apps, attends, slots, now) {
-  var confirmed = {}, order = [];
+  // LINE 未登録の人（取引先など）は同じ枠に何人も入るので、同じ名前の何人目かで行を対応させる
+  var nth = function (seen, a) {
+    var k = attendKey_(a);
+    if (str_(a.userId)) return k;
+    seen[k] = (seen[k] || 0) + 1;
+    return k + '#' + seen[k];
+  };
+  var confirmed = {}, order = [], seenApp = {}, seenAttend = {};
   apps.forEach(function (a) {
     if (a.status !== APPLY_STATUS.CONFIRMED || !str_(a.slotId) || (!str_(a.userId) && !str_(a.name))) return;
-    var k = attendKey_(a);
+    var k = nth(seenApp, a);
     if (!confirmed[k]) { confirmed[k] = a; order.push(k); }
   });
   var have = {};
   var update = [];
   attends.forEach(function (t) {
-    var k = attendKey_(t);
+    var k = nth(seenAttend, t);
     if (have[k]) return; // 同じ人・同じ枠の2行目以降はさわらない
     have[k] = t;
     // 確定でも、連絡欠勤・無断欠勤なら「取消」（勤務ステータスを戻せば、また確定）

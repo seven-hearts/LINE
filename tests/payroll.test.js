@@ -405,3 +405,20 @@ test('出勤者リスト：連絡欠勤・無断欠勤は取消（勤務ステ�
   assert.deepStrictEqual(plain(c.attendanceChanges_(apps, attends, {}, 'x')).update,
     [{ row: 2, fields: { status: '取消' } }, { row: 3, fields: { status: '取消' } }, { row: 4, fields: { status: '確定' } }]);
 });
+
+test('取引先は同じ枠に何人でも出勤者リストに入る（何人目かで行を対応させる）', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Jobs.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const p = { slotId: 'S1', userId: '', name: 'ＦＩＦＴＹ株式会社', status: '確定' };
+  // 1人目はもう出勤者リストにある → 2人目だけ足す
+  const attends = [{ _row: 2, slotId: 'S1', userId: '', name: 'ＦＩＦＴＹ株式会社', status: '確定' }];
+  const ch = plain(c.attendanceChanges_([p, Object.assign({}, p)], attends, {}, 'x'));
+  assert.strictEqual(ch.add.length, 1);
+  assert.deepStrictEqual(ch.update, []);
+  // 2人目を辞退にすると、出勤者リストの2行目が取消になる
+  const two = attends.concat([{ _row: 3, slotId: 'S1', userId: '', name: 'ＦＩＦＴＹ株式会社', status: '確定' }]);
+  assert.deepStrictEqual(plain(c.attendanceChanges_([p, Object.assign({}, p, { status: '辞退' })], two, {}, 'x')),
+    { add: [], update: [{ row: 3, fields: { status: '取消' } }] });
+});
