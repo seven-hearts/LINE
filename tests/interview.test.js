@@ -687,3 +687,13 @@ test('応募者に知らせる面接の長さは30分', () => {
   const r = rec({ interviewAt: '2026/12/23(水) 15:00' });
   assert.match(ctx.reminderText_(r, 'meet', ctx.interviewMinutesSafe_()), /15:00〜15:30/);
 });
+
+test('日程再調整に変わったのにステータス変更の処理が動かなかった人を見つける', () => {
+  const now = new Date(2026, 11, 22, 10, 0);
+  const r = { userId: 'U1', status: S.RESCHEDULE, statusChangedAt: '2026/12/15 12:46:08' };
+  assert.strictEqual(ctx.missedReschedule_(r, { U1: S.INTERVIEW_OFFERED }, now), true);
+  assert.strictEqual(ctx.missedReschedule_(r, { U1: S.RESCHEDULE }, now), false); // 変わっていない（担当者がチェックを入れ直せる）
+  assert.strictEqual(ctx.missedReschedule_(r, null, now), false); // 初回は比べない
+  assert.strictEqual(ctx.missedReschedule_(r, {}, now), false); // 新しい人
+  assert.strictEqual(ctx.missedReschedule_(Object.assign({}, r, { statusChangedAt: '2026/12/22 09:59:30' }), { U1: S.INTERVIEW_OFFERED }, now), false); // 処理済み
+});

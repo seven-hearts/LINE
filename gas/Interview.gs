@@ -403,6 +403,34 @@ function calendarDescription_(rec, sheetUrl, method) {
 
 // ---- シート・LINE とのやりとり ----
 
+/** 前の分に見た各人のステータス（スクリプト プロパティ LAST_STATUS。userId → ステータス）。まだなければ null */
+function readLastStatus_() {
+  try {
+    var v = PropertiesService.getScriptProperties().getProperty('LAST_STATUS');
+    return v ? JSON.parse(v) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveLastStatus_(before, seen) {
+  var text = JSON.stringify(seen);
+  if (before && JSON.stringify(before) === text) return;
+  try { PropertiesService.getScriptProperties().setProperty('LAST_STATUS', text); } catch (e) { console.error('LAST_STATUS', e); }
+}
+
+/**
+ * 「日程再調整」に変わったのに、ステータスを変えたときの処理が動かなかった人か
+ * （前の分と比べてステータスが変わっていて、ステータス変更日時が新しくなっていない）
+ */
+function missedReschedule_(rec, lastStatus, now) {
+  if (rec.status !== STATUS.RESCHEDULE || !lastStatus) return false;
+  var before = lastStatus[rec.userId];
+  if (before === undefined || before === rec.status) return false;
+  var changed = parseTimestamp_(rec.statusChangedAt);
+  return !changed || now.getTime() - changed.getTime() >= 2 * 60000;
+}
+
 /** 「書類通過」の人に面接候補を送り直すか。変えた直後はステータス変更の処理に任せる（数分たっても「書類通過」のままなら送る） */
 var OFFER_RETRY_MINUTES = 3;
 function offerRetryDue_(rec, now) {
@@ -699,9 +727,23 @@ function runScheduler() {
   var canRequestShift = hasShiftRequestColumn_(header);
   var docRemind = canDocRemind_(header);
 
+  // ステータスを変えたときの処理（onStatusEdit）が動かなかった場合の予備：前の分に見たステータスと比べる
+  var lastStatus = readLastStatus_();
+  var seenStatus = {};
+
   rows.forEach(function (values) {
     var rec = rowToRecord_(REG_SHEET, header, values);
     if (!rec.userId) return;
+    seenStatus[rec.userId] = rec.status;
+    if (missedReschedule_(rec, lastStatus, now)) {
+      try {
+        writeRecord_(REG_SHEET, rec.userId, Object.assign(offerResetFields_(), { statusChangedAt: now_() }));
+        rec.statusChangedAt = now_();
+      } catch (err) {
+        console.error('reschedule reset failed', rec.userId, err && err.stack || err);
+        logError_('日程再調整：候補のチェックを外す', rec.userId, err);
+      }
+    }
     var calAction = useCalendar ? calendarAction_(rec, now) : '';
     if (calAction && !cache.get('cal:' + rec.userId)) {
       try {
@@ -769,6 +811,7 @@ function runScheduler() {
       }
     }
   });
+  saveLastStatus_(lastStatus, seenStatus);
   runJobSchedulerSafe_(now);
   runChatRemindersSafe_(now);
   rebuildDirtyShiftSummaries_();

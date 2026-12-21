@@ -100,7 +100,7 @@ function doPost(e) {
  * コードの版。コードを変えるたびに更新する。
  * checkSettings がウェブアプリ（デプロイ済み）の版と比べて、デプロイし忘れを見つける。
  */
-var APP_VERSION = '2026-12-21.19';
+var APP_VERSION = '2026-12-21.20';
 
 function doGet(e) {
   // 面接の予定の .ics ファイル（iPhone のカレンダーに追加する。Interview.gs）
