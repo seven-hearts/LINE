@@ -724,7 +724,7 @@ function onJobPostback_(ev, userId, params) {
     var s = slot.rec;
     appendRecords_(APPLY_SHEET, [{
       appliedAt: now_(), status: APPLY_STATUS.APPLIED, slotId: s.slotId, caseId: s.caseId, title: s.title,
-      date: s.date, start: s.start, end: s.end,
+      client: str_(s.client), place: str_(s.place), date: s.date, start: s.start, end: s.end,
       payUnit: (staffPayTerms_(s.staffPay) || {}).unit || '', payRate: (staffPayTerms_(s.staffPay) || {}).rate || '',
       name: fullName_(staff), phone: staff.phone, userId: userId
     }]);
@@ -1293,7 +1293,7 @@ function migrateApplyColumns_(sh) {
   });
 }
 
-/** 「案件応募」の日程・開始時間・終了時間を「案件一覧」に合わせる（案件一覧を編集したとき・1分ごと） */
+/** 「案件応募」の日程・開始時間・終了時間・取引先・場所を「案件一覧」に合わせる（案件一覧を編集したとき・1分ごと） */
 function syncApplyTimes_() {
   var ss = spreadsheet_();
   if (!ss.getSheetByName(APPLY_SHEET) || !ss.getSheetByName(JOB_SHEET)) return;
@@ -1318,7 +1318,8 @@ function fixDuplicateSlotIds_() {
 /** 「案件一覧」を手で編集したとき（onStatusEdit から） */
 function onJobSheetEdit_(e) {
   var header = headerMap_(e.range.getSheet());
-  var cols = ['日程', '開始時間', '終了時間', '枠ID'].map(function (l) { return header[l] + 1; });
+  var cols = ['日程', '開始時間', '終了時間', '枠ID', '取引先名', '場所'].filter(function (l) { return header[l] !== undefined; })
+    .map(function (l) { return header[l] + 1; });
   var from = e.range.getColumn(), to = e.range.getLastColumn();
   if (!cols.some(function (c) { return c >= from && c <= to; })) return;
   syncApplyTimes_();

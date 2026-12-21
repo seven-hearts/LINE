@@ -1064,7 +1064,7 @@ function departureAlertMail_(app, reason, sheetUrl) {
 }
 
 /**
- * 「案件応募」の日程・開始時間・終了時間を「案件一覧」に合わせる。変わったところだけ返す。
+ * 「案件応募」の日程・開始時間・終了時間・取引先・場所を「案件一覧」に合わせる。変わったところだけ返す。
  * @param {Array} apps 「案件応募」の行（_row 付き）
  * @param {Object} slots 枠ID → 「案件一覧」の行
  */
@@ -1225,8 +1225,8 @@ function applyTimeChanges_(apps, slots) {
   apps.forEach(function (a) {
     var s = slots[a.slotId];
     if (!s) return;
-    var want = { date: str_(s.date), start: normalizeTime_(s.start), end: normalizeTime_(s.end) };
-    var have = { date: str_(a.date), start: normalizeTime_(a.start), end: normalizeTime_(a.end) };
+    var want = { date: str_(s.date), start: normalizeTime_(s.start), end: normalizeTime_(s.end), client: str_(s.client), place: str_(s.place) };
+    var have = { date: str_(a.date), start: normalizeTime_(a.start), end: normalizeTime_(a.end), client: str_(a.client), place: str_(a.place) };
     var diff = {};
     Object.keys(want).forEach(function (k) { if (want[k] !== have[k]) diff[k] = want[k]; });
     if (Object.keys(diff).length) changes.push({ row: a._row, fields: diff });
@@ -1263,6 +1263,7 @@ function manualApplyRecord_(slot, staff, req, now) {
   var terms = staffPayTerms_(slot.staffPay) || {};
   return {
     appliedAt: now, status: req.status, slotId: slot.slotId, caseId: slot.caseId, title: slot.title,
+    client: str_(slot.client), place: str_(slot.place),
     date: slot.date, start: slot.start, end: slot.end,
     payUnit: terms.unit || '', payRate: terms.rate || '',
     name: staff ? fullName_(staff) : str_(req.name),

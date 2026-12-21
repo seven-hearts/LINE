@@ -768,8 +768,8 @@ test('以前の「案件応募」：G列「時間」を「開始時間」「終�
   // 新しく作るシートも同じ並び（H列・I列が予定、その右に実際の勤務と給与）
   // 新しく作るシートの並び：氏名・電話番号が先頭、交通費は手当の右、応募日時・枠ID・案件IDは右端
   const fresh = plain(c.COLUMNS[c.APPLY_SHEET].map((x) => x[1]));
-  assert.deepStrictEqual(fresh.slice(0, 8), ['氏名', '電話番号', '状態', '勤務ステータス', 'タイトル', '日程', '開始予定時間', '終了予定時間']);
-  assert.deepStrictEqual(fresh.slice(8, 25), ['勤務開始時間', '勤務終了時間', '休憩時間', '実働時間', '時間外（時間）', '深夜（時間）', '給与形態', '単価',
+  assert.deepStrictEqual(fresh.slice(0, 10), ['氏名', '電話番号', '状態', '勤務ステータス', '取引先', 'タイトル', '場所', '日程', '開始予定時間', '終了予定時間']);
+  assert.deepStrictEqual(fresh.slice(10, 27), ['勤務開始時間', '勤務終了時間', '休憩時間', '実働時間', '時間外（時間）', '深夜（時間）', '給与形態', '単価',
     '基本給', '時間外割増', '深夜割増', '給与額', '手当', '交通費（往復）', '所得税（丙欄）', '振込総額', '給与振込日']);
   assert.deepStrictEqual(fresh.slice(-3), ['応募日時', '枠ID', '案件ID']);
   // 選択肢：状態は4つ、勤務ステータスは8つ
@@ -1474,4 +1474,15 @@ test('休憩時間：「1:00」が時刻の数値に変わっても1時間とし
   assert.strictEqual(c.fixBreakCells_(sheet, { '休憩時間': 0 }), 2);
   assert.deepStrictEqual(written.slice(0, 3).concat(written.slice(4)), ['1:00', '1:30', 0.5, '']);
   assert.strictEqual(written[3], '0:45');
+});
+
+test('案件応募の取引先・場所：「案件一覧」から入り、変わったら合わせる', () => {
+  const slots = { S1: { slotId: 'S1', client: '株式会社テスト', title: '展示会', place: 'インテックス大阪', date: '2026/12/23', start: '09:00', end: '18:00' } };
+  const apps = [
+    { _row: 2, slotId: 'S1', client: '', place: '', date: '2026/12/23', start: '09:00', end: '18:00' },               // 以前の行（空）
+    { _row: 3, slotId: 'S1', client: '株式会社テスト', place: 'インテックス大阪', date: '2026/12/23', start: '09:00', end: '18:00' } // 同じ
+  ];
+  assert.deepStrictEqual(plain(ctx.applyTimeChanges_(apps, slots)), [{ row: 2, fields: { client: '株式会社テスト', place: 'インテックス大阪' } }]);
+  const rec = plain(ctx.manualApplyRecord_(slots.S1, null, { status: '応募', name: '鈴木 一' }, '2026/12/21 10:00:00'));
+  assert.deepStrictEqual([rec.client, rec.title, rec.place], ['株式会社テスト', '展示会', 'インテックス大阪']);
 });
