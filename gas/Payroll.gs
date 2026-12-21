@@ -66,9 +66,10 @@ function heiTax_(amount) {
  */
 function rowBillFields_(app, slot) {
   var f = { billRate: '', billHours: '', billAuto: '', billExtras: '', billTotal: '' };
-  if (!slot || app.status !== APPLY_STATUS.CONFIRMED) return f;
-  var rate = toNum_(slot.unitPrice);
   var absent = ABSENT_STATUSES.indexOf(app.workStatus) >= 0;
+  // 欠勤で「取消」になった行も、請求額（手入力）があれば請求する（キャンセル料など）
+  if (!slot || (app.status !== APPLY_STATUS.CONFIRMED && !(absent && app.status === ATTEND_CANCELLED))) return f;
+  var rate = toNum_(slot.unitPrice);
   var manual = str_(app.billManual) === '' ? null : toNum_(app.billManual);
   f.billRate = rate === null ? '' : rate;
   if (absent) f.billAuto = 0;

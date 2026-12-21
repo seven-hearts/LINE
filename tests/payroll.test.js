@@ -178,7 +178,7 @@ test('出勤者リストの1行：所得税（丙欄）と振込総額', () => {
   assert.strictEqual(f({ fare: '電車' }).netPay, '');
 });
 
-test('案件応募のシート：給与を書き、割増のある行の勤務時間を黄色に（振込済みの行は変えない）', () => {
+test('出勤者リスト：給与を書き、割増のある行の勤務時間を黄色に（振込済みの行は振り込んだ金額を残し、内訳と差額のメモを入れる）', () => {
   const c = vm.createContext({});
   for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Shift.gs', 'Jobs.gs', 'JobsApp.gs', 'Payroll.gs']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
@@ -194,27 +194,36 @@ test('案件応募のシート：給与を書き、割増のある行の勤務�
   const values = [
     rec(base),                                                           // 8時間：割増なし
     rec(Object.assign({}, base, { actualEnd: '23:00' })),                // 実働13時間・深夜1時間：黄色
-    rec(Object.assign({}, base, { actualEnd: '23:00', paidOn: '2026/11/25', pay: 9600, netPay: 10000 })) // 振込済み：変えない
+    rec(Object.assign({}, base, { actualEnd: '23:00', paidOn: '2026/11/25', pay: 9600, incomeTax: 0, netPay: 10000 })) // 振込済み
   ];
-  const written = {}, bg = {};
+  const written = {}, bg = {}, cells = {};
   const sheet = {
     getRange: (r, col, n) => ({
       setValues: (v) => { written[labels[col - 1]] = plain(v.map((x) => x[0])); },
+      setValue: (v) => { cells[r + ':' + labels[col - 1]] = v; },
       getBackgrounds: () => Array.from({ length: n }, () => ['#ffffff']),
       setBackgrounds: (v) => { bg[labels[col - 1]] = plain(v.map((x) => x[0])); }
     })
   };
+  vm.runInContext("Utilities = { formatDate: function () { return '12/21 12:00'; } };", c);
   c.writePayRows_(sheet, header, 2, values, false, {});
   // 2行目：9:00〜23:00（休憩1時間で実働13時間）、時間外5時間、深夜1時間 → 1200×(13 + 0.25×5 + 0.25×1) = 17,400 → 丙欄 292円
+  // 振込済みの3行目：給与額・所得税・振込総額は振り込んだ額のまま、実働時間・時間外・深夜・基本給・割増は計算して入れる
   assert.deepStrictEqual(written['給与額'], [9600, 17400, 9600]);
-  assert.deepStrictEqual(written['所得税（丙欄）'], [0, 292, '']);
+  assert.deepStrictEqual(written['所得税（丙欄）'], [0, 292, 0]);
   assert.deepStrictEqual(written['振込総額'], [10100, 17400 - 292 + 500, 10000]);
-  assert.deepStrictEqual(bg['勤務開始時間'], [null, '#fff59d', '#ffffff']);
-  assert.deepStrictEqual(bg['勤務終了時間'], [null, '#fff59d', '#ffffff']);
-  assert.deepStrictEqual(bg['実働時間'], [null, '#fff59d', '#ffffff']);
+  assert.deepStrictEqual(written['実働時間'], [8, 13, 13]);
+  assert.deepStrictEqual(written['時間外（時間）'], [0, 5, 5]);
+  assert.deepStrictEqual(written['深夜（時間）'], [0, 1, 1]);
+  assert.deepStrictEqual(written['基本給'], [9600, 15600, 15600]);
+  assert.deepStrictEqual(bg['勤務開始時間'], [null, '#fff59d', '#fff59d']);
+  assert.deepStrictEqual(bg['実働時間'], [null, '#fff59d', '#fff59d']);
+  // 計算し直した給与額が振り込んだ額と違うので、管理メモに差額を書く（4行目＝3行目のデータ）
+  assert.strictEqual(cells['4:管理メモ'], '[12/21 12:00] 計算し直した給与額は¥17,400（振込済み¥9,600・差額＋¥7,800）');
+  assert.strictEqual(Object.keys(cells).length, 1);
 });
 
-test('1分ごとの給与の見直し：合っていない行だけ計算し直す（時刻の書式のセルは表示どおりに読む・振込済みは変えない）', () => {
+test('1分ごとの給与の見直し：合っていない行だけ計算し直す（時刻の書式のセルは表示どおりに読む・振込済みは金額を残して内訳を入れる）', () => {
   const c = vm.createContext({});
   for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Shift.gs', 'Jobs.gs', 'JobsApp.gs', 'Payroll.gs']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
@@ -242,20 +251,25 @@ test('1分ごとの給与の見直し：合っていない行だけ計算し直�
       getValues: () => grid.slice(r - 1, r - 1 + (nr || 1)).map((x) => x.slice(col - 1, col - 1 + (nc || 1))),
       getDisplayValues: () => display.slice(r - 1, r - 1 + (nr || 1)).map((x) => x.slice(col - 1, col - 1 + (nc || 1))),
       setValues: (v) => v.forEach((x, i) => { grid[r - 1 + i][col - 1] = x[0]; }),
+      setValue: (v) => { grid[r - 1][col - 1] = v; },
       getBackgrounds: () => Array.from({ length: nr }, () => ['#ffffff']),
       setBackgrounds: () => {}
     })
   };
   c.__sheet = sheet;
+  vm.runInContext("Utilities = { formatDate: function () { return '12/21 12:00'; } };", c);
   vm.runInContext('sheet_ = function () { return __sheet; }; headerMap_ = function () { var m = {}; COLUMNS[ATTEND_SHEET].forEach(function (x, i) { m[x[1]] = i; }); return m; }; slotsById_ = function () { return {}; };', c);
-  assert.strictEqual(c.syncPayRows_(), 2);
+  assert.strictEqual(c.syncPayRows_(), 3);
   const get = (r, key) => grid[r][labels.indexOf(cols.find((x) => x[0] === key)[1])];
   assert.strictEqual(get(2, 'actualHours'), 9);
   assert.strictEqual(get(2, 'pay'), 1200 * 9 + 300);          // 8時間を超えた1時間は25%増し
   // 14:00〜22:00（休憩1時間）：深夜なし・時間外なし → 7時間ちょうど（19分ずれて読むと深夜の割増が付いてしまう）
   assert.strictEqual(get(3, 'actualHours'), 7);
   assert.strictEqual(get(3, 'pay'), 8400);
-  assert.strictEqual(get(4, 'pay'), 9600);                     // 振込済みは変えない
+  assert.strictEqual(get(4, 'pay'), 9600);                     // 振込済み：給与額は振り込んだ額のまま
+  assert.strictEqual(get(4, 'actualHours'), 9);                // 実働時間・内訳は入れる
+  assert.strictEqual(get(4, 'overtimeHours'), 1);
+  assert.match(get(4, 'adminMemo'), /計算し直した給与額は¥11,100（振込済み¥9,600・差額＋¥1,500）/);
   assert.strictEqual(c.syncPayRows_(), 0);                     // 2回目は直すものがない
 });
 
@@ -355,4 +369,39 @@ test('freee の請求書：手入力の人は1人1行、欠勤のキャンセル
     ['10/8(木) 交通費（2名）', 2, 660]
   ]);
   assert.match(res.warnings.join('\n'), /請求額（手入力）の2名/);
+});
+
+test('休憩時間の「0.04」は1:00（時刻の数値が小数2桁に丸められたもの）', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Jobs.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  assert.strictEqual(c.breakHours_('0.04'), 1);
+  assert.strictEqual(c.breakHours_(0.04), 1);
+  assert.strictEqual(c.breakHours_('0.02'), 0.5);
+  assert.strictEqual(c.breakHours_('0.03'), 0.75);
+  assert.strictEqual(c.breakHours_('0.06'), 1.5);
+  assert.strictEqual(c.breakHours_(1 / 24), 1);     // 丸められていない時刻の数値
+  assert.strictEqual(c.breakHours_('0.5'), 0.5);    // 時間で入れた数はそのまま
+  assert.strictEqual(c.breakHours_('1'), 1);
+  assert.strictEqual(c.breakCellText_('0.04', '0.04'), '1:00');
+  assert.strictEqual(c.breakCellText_(0.04, '0.04'), '1:00');
+  assert.strictEqual(c.breakCellText_('0.5', '0.5'), null);
+  // 8:30〜17:15、休憩「0.04」→ 実働 7.75時間（以前は 8.72 時間になっていた）
+  assert.strictEqual(plain(c.workPay_({ actualStart: '8:30', actualEnd: '17:15', actualBreak: '0.04', payUnit: '時給', payRate: 1240 })).actualHours, 7.75);
+});
+
+test('出勤者リスト：連絡欠勤・無断欠勤は取消（勤務ステータスを戻せば確定）', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Jobs.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const apps = [{ slotId: 'S1', userId: 'U1', status: '確定' }, { slotId: 'S1', userId: 'U2', status: '確定' }, { slotId: 'S1', userId: 'U3', status: '確定' }];
+  const attends = [
+    { _row: 2, slotId: 'S1', userId: 'U1', status: '確定', workStatus: '無断欠勤' },
+    { _row: 3, slotId: 'S1', userId: 'U2', status: '確定', workStatus: '連絡欠勤' },
+    { _row: 4, slotId: 'S1', userId: 'U3', status: '取消', workStatus: '出勤' } // 欠勤を「出勤」に直した
+  ];
+  assert.deepStrictEqual(plain(c.attendanceChanges_(apps, attends, {}, 'x')).update,
+    [{ row: 2, fields: { status: '取消' } }, { row: 3, fields: { status: '取消' } }, { row: 4, fields: { status: '確定' } }]);
 });

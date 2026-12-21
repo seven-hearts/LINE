@@ -28,6 +28,8 @@ var PAY_OUTPUT_COLUMNS = [
 var BILL_OUTPUT_COLUMNS = [
   ['billRate', '請求単価'], ['billHours', '請求時間'], ['billAuto', '請求額（自動）'], ['billExtras', '交通費・食費（請求）'], ['billTotal', '請求合計']
 ];
+/** 振込済み（給与振込日あり）の行で変えない列（実際に振り込んだ金額）。実働時間・時間外・深夜・基本給・割増は計算して入れる */
+var PAY_KEEP_WHEN_PAID = ['pay', 'incomeTax', 'netPay'];
 /** 「出勤者リスト」の状態：「案件応募」で確定でなくなった行 */
 var ATTEND_CANCELLED = '取消';
 
@@ -347,6 +349,18 @@ function timeSerialMinutes_(v) {
 }
 
 /**
+ * 時刻の数値が小数2桁に丸められて残ったもの（1:00 → 「0.04」、0:30 →「0.02」、0:45 →「0.03」、1:30 →「0.06」）なら、その分数（15分単位）。
+ * 0.1 時間（6分）未満の休憩はありえないので、0〜0.1 の数は時刻の数値を丸めたものとみなす。違えば null
+ */
+function roundedSerialMinutes_(v) {
+  var n = isNum_(v) ? v : toNum_(v);
+  if (n === null || n <= 0 || n >= 0.1) return null;
+  if (isNum_(v) && timeSerialMinutes_(v) !== null) return null; // 丸められていない時刻の数値は timeSerialMinutes_ で読む
+  var min = Math.round(n * 1440 / 15) * 15;
+  return min > 0 ? min : null;
+}
+
+/**
  * 休憩時間のセル → 「1:00」の形の文字に直すべきなら、その文字。直さなくてよければ null。
  * 時刻（Date）は表示されている文字から、時刻の数値は分から作る（Date は日本時間で約19分ずれて読めるため、値は使わない）
  */
@@ -356,6 +370,7 @@ function breakCellText_(v, shown) {
     return m ? +m[1] + ':' + m[2] : null;
   }
   var min = timeSerialMinutes_(v);
+  if (min === null) min = roundedSerialMinutes_(v);
   return min === null ? null : Math.floor(min / 60) + ':' + pad2_(min % 60);
 }
 
@@ -364,6 +379,7 @@ function breakHours_(v) {
   if (v === '' || v === null || v === undefined) return 0;
   if (Object.prototype.toString.call(v) === '[object Date]') return round2_(v.getHours() + v.getMinutes() / 60);
   if (timeSerialMinutes_(v) !== null) return round2_(timeSerialMinutes_(v) / 60); // 「1:00」が時刻の数値に変わったもの
+  if (roundedSerialMinutes_(v) !== null) return round2_(roundedSerialMinutes_(v) / 60); // それが「0.04」などに丸められたもの
   if (isNum_(v)) return v > 12 ? round2_(v / 60) : v;
   var s = str_(v).replace(/[０-９：．]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); });
   var m;
@@ -1576,6 +1592,7 @@ function attendRecord_(app, slot, now) {
  * 「案件応募」に合わせて「出勤者リスト」をどう変えるか。
  * - 確定の応募で、出勤者リストにまだない → add（新しい行）
  * - 出勤者リストの「確定」の行で、案件応募で確定でなくなった（行が消えた・辞退・見送り・応募に戻した）→「取消」
+ * - 勤務ステータスが連絡欠勤・無断欠勤 →「取消」
  * - 出勤者リストの「取消」の行が、もう一度確定になった →「確定」に戻す（入力済みの勤務時間などはそのまま）
  * @param {Array} apps 「案件応募」の行、attends 「出勤者リスト」の行（_row にシートの行番号）、slots 枠ID → 「案件一覧」の行
  * @return {{add: Array, update: Array<{row: number, fields: Object}>}}
@@ -1593,8 +1610,9 @@ function attendanceChanges_(apps, attends, slots, now) {
     var k = attendKey_(t);
     if (have[k]) return; // 同じ人・同じ枠の2行目以降はさわらない
     have[k] = t;
-    if (confirmed[k] && t.status !== APPLY_STATUS.CONFIRMED) update.push({ row: t._row, fields: { status: APPLY_STATUS.CONFIRMED } });
-    if (!confirmed[k] && t.status === APPLY_STATUS.CONFIRMED) update.push({ row: t._row, fields: { status: ATTEND_CANCELLED } });
+    // 確定でも、連絡欠勤・無断欠勤なら「取消」（勤務ステータスを戻せば、また確定）
+    var want = confirmed[k] && ABSENT_STATUSES.indexOf(t.workStatus) < 0 ? APPLY_STATUS.CONFIRMED : ATTEND_CANCELLED;
+    if (t.status !== want) update.push({ row: t._row, fields: { status: want } });
   });
   var add = order.filter(function (k) { return !have[k]; }).map(function (k) {
     return attendRecord_(confirmed[k], slots[confirmed[k].slotId], now);

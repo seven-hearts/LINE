@@ -864,28 +864,30 @@ function writePayRows_(sh, header, firstRow, values, timesShown, slots) {
   var out = {};
   PAY_OUTPUT_COLUMNS.concat(BILL_OUTPUT_COLUMNS).forEach(function (c) { out[c[1]] = []; });
   var colors = [];
-  values.forEach(function (v) {
+  var memos = []; // 振込済みで、計算し直した給与額が振り込んだ額と違う行の管理メモ
+  values.forEach(function (v, k) {
     var app = rowToRecord_(ATTEND_SHEET, header, v);
     var f = rowPayFields_(app, slots[app.slotId]);
-    // 請求は振込済みでも「案件一覧」に合わせる。給与は振込済み（給与振込日あり）なら今の値のまま
+    // 請求は振込済みでも「案件一覧」に合わせる
     BILL_OUTPUT_COLUMNS.forEach(function (c) { out[c[1]].push([f[c[0]]]); });
-    if (str_(app.paidOn)) {
-      PAY_OUTPUT_COLUMNS.forEach(function (c) { out[c[1]].push([header[c[1]] === undefined ? '' : v[header[c[1]]]]); });
-      colors.push(null);
-      return;
-    }
-    PAY_OUTPUT_COLUMNS.forEach(function (c) { out[c[1]].push([f[c[0]]]); });
+    var paid = !!str_(app.paidOn);
+    // 振込済み（給与振込日あり）：給与額・所得税・振込総額は振り込んだ額のまま。実働時間・時間外・深夜・基本給・割増は計算して入れる
+    PAY_OUTPUT_COLUMNS.forEach(function (c) {
+      var keep = paid && PAY_KEEP_WHEN_PAID.indexOf(c[0]) >= 0;
+      out[c[1]].push([keep ? (header[c[1]] === undefined ? '' : v[header[c[1]]]) : f[c[0]]]);
+    });
     colors.push(f.premium ? PREMIUM_COLOR : '');
+    var memo = paidPayMemo_(app, f);
+    if (memo) memos.push({ row: firstRow + k, memo: appendMemo_(app.adminMemo, memo) });
   });
+  if (header['管理メモ'] !== undefined) memos.forEach(function (m) { sh.getRange(m.row, header['管理メモ'] + 1).setValue(m.memo); });
   Object.keys(out).forEach(function (l) {
     if (header[l] !== undefined) sh.getRange(firstRow, header[l] + 1, values.length, 1).setValues(out[l]);
   });
   PREMIUM_CELL_LABELS.forEach(function (l) {
     if (header[l] === undefined) return;
     var range = sh.getRange(firstRow, header[l] + 1, values.length, 1);
-    // 振込済みの行（null）は今の色のまま
-    var now = colors.some(function (c) { return c === null; }) ? range.getBackgrounds() : null;
-    range.setBackgrounds(colors.map(function (c, k) { return [c === null ? now[k][0] : (c || null)]; }));
+    range.setBackgrounds(colors.map(function (c) { return [c || null]; }));
   });
 }
 
@@ -907,6 +909,19 @@ function fixBreakCells_(sh, header) {
   });
   if (fixed) range.setValues(out);
   return fixed;
+}
+
+/**
+ * 振込済みの行で、計算し直した給与額が振り込んだ給与額と違えば、管理メモに書く文（もう書いてあれば ''）。
+ * 振り込んだ額はそのまま残し、差額は担当者が確認して精算する
+ */
+function paidPayMemo_(app, f) {
+  if (!str_(app.paidOn) || f.pay === '') return '';
+  var paidPay = toNum_(app.pay);
+  if (paidPay === null || Math.round(paidPay) === Math.round(f.pay)) return '';
+  var diff = Math.round(f.pay) - Math.round(paidPay);
+  var text = '計算し直した給与額は' + yen_(f.pay) + '（振込済み' + yen_(paidPay) + '・差額' + (diff > 0 ? '＋' : '−') + yen_(Math.abs(diff)) + '）';
+  return str_(app.adminMemo).indexOf(text) >= 0 ? '' : text;
 }
 
 /** setup から：「出勤者リスト」のすべての行（給与は振込済みを除く）の給与と請求を、今の計算のしかたで計算し直す */
@@ -941,9 +956,10 @@ function syncPayRows_() {
     if (fixed >= PAY_SYNC_MAX_ROWS) return;
     var app = rowToRecord_(ATTEND_SHEET, header, v);
     var f = rowPayFields_(app, slots[app.slotId]);
-    // 列があるものだけ比べる（setup 前で列がないものは比べない）。振込済みの行は請求だけ比べる
-    var cols = str_(app.paidOn) ? BILL_OUTPUT_COLUMNS : PAY_OUTPUT_COLUMNS.concat(BILL_OUTPUT_COLUMNS);
-    var ok = cols.every(function (c) { return header[c[1]] === undefined || same(app[c[0]], f[c[0]]); });
+    // 列があるものだけ比べる（setup 前で列がないものは比べない）。振込済みの行は、振り込んだ金額の列は比べない
+    var paid = !!str_(app.paidOn);
+    var cols = PAY_OUTPUT_COLUMNS.concat(BILL_OUTPUT_COLUMNS).filter(function (c) { return !(paid && PAY_KEEP_WHEN_PAID.indexOf(c[0]) >= 0); });
+    var ok = cols.every(function (c) { return header[c[1]] === undefined || same(app[c[0]], f[c[0]]); }) && !paidPayMemo_(app, f);
     if (ok) return;
     writePayRows_(sh, header, k + 2, [v], true, slots);
     fixed++;

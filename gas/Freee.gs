@@ -332,10 +332,12 @@ function invoiceSource_() {
   var workers = {};
   readAll_(ATTEND_SHEET).forEach(function (x) {
     var a = x.rec;
-    if (a.status !== APPLY_STATUS.CONFIRMED || !a.slotId) return;
-    if (!workers[a.slotId]) workers[a.slotId] = [];
     var manual = str_(a.billManual) === '' ? null : toNum_(a.billManual);
     var absent = ABSENT_STATUSES.indexOf(a.workStatus) >= 0;
+    // 確定の人と、欠勤で取消になったが請求額（手入力）がある人（キャンセル料）
+    var cancelFee = a.status === ATTEND_CANCELLED && absent && manual !== null;
+    if ((a.status !== APPLY_STATUS.CONFIRMED && !cancelFee) || !a.slotId) return;
+    if (!workers[a.slotId]) workers[a.slotId] = [];
     if (absent && manual === null) return;
     workers[a.slotId].push({ name: a.name, actualStart: a.actualStart, actualEnd: a.actualEnd, billManual: manual, absent: absent });
   });
