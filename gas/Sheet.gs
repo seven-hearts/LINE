@@ -712,6 +712,23 @@ function ensureSheet_(ss, name) {
   } else {
     // 電話番号・口座番号の先頭の0が消えないよう、すべて書式なしテキストにする
     sh.getRange(2, 1, sh.getMaxRows() - 1, sh.getLastColumn()).setNumberFormat('@');
+    // チェックボックスの列（「候補に送る」）は自動のまま（テキストだと「false」という文字になる）
+    if (name === REG_SHEET) {
+      var h = headerMap_(sh);
+      INTERVIEW_KEYS.forEach(function (k, i) {
+        var c = h[labelOf_(REG_SHEET, 'offer' + (i + 1))];
+        if (c !== undefined) sh.getRange(2, c + 1, sh.getMaxRows() - 1, 1).setNumberFormat('General');
+      });
+    }
   }
   return sh;
+}
+
+/** チェックボックスのセルの値：文字の「TRUE」「false」もチェックの値（true / false）に。空はそのまま */
+function checkboxValue_(v) {
+  if (v === true || v === false || v === '') return v;
+  var t = String(v).trim().toUpperCase();
+  if (t === 'TRUE') return true;
+  if (t === 'FALSE') return false;
+  return v;
 }

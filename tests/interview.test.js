@@ -697,3 +697,12 @@ test('日程再調整に変わったのにステータス変更の処理が動�
   assert.strictEqual(ctx.missedReschedule_(r, {}, now), false); // 新しい人
   assert.strictEqual(ctx.missedReschedule_(Object.assign({}, r, { statusChangedAt: '2026/12/22 09:59:30' }), { U1: S.INTERVIEW_OFFERED }, now), false); // 処理済み
 });
+
+test('チェックボックスの値：文字の TRUE / false をチェックの値に直す', () => {
+  assert.strictEqual(ctx.checkboxValue_('false'), false);
+  assert.strictEqual(ctx.checkboxValue_('TRUE'), true);
+  assert.strictEqual(ctx.checkboxValue_(' True '), true);
+  assert.strictEqual(ctx.checkboxValue_(false), false);
+  assert.strictEqual(ctx.checkboxValue_(''), '');
+  assert.strictEqual(ctx.checkboxValue_('x'), 'x');
+});

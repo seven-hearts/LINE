@@ -100,7 +100,7 @@ function doPost(e) {
  * コードの版。コードを変えるたびに更新する。
  * checkSettings がウェブアプリ（デプロイ済み）の版と比べて、デプロイし忘れを見つける。
  */
-var APP_VERSION = '2026-12-21.20';
+var APP_VERSION = '2026-12-21.21';
 
 function doGet(e) {
   // 面接の予定の .ics ファイル（iPhone のカレンダーに追加する。Interview.gs）
@@ -171,7 +171,18 @@ function setup() {
   var checkbox = SpreadsheetApp.newDataValidation().requireCheckbox().build();
   INTERVIEW_KEYS.forEach(function (k, i) {
     var col = regHeader[labelOf_(REG_SHEET, 'offer' + (i + 1))] + 1;
-    reg.getRange(2, col, reg.getMaxRows() - 1, 1).setDataValidation(checkbox);
+    var range = reg.getRange(2, col, reg.getMaxRows() - 1, 1);
+    // シートは書式なしテキスト（電話番号の0を残すため）だが、チェックボックスの列は自動にする。
+    // テキストのままだと、チェックを外したときに「false」という文字になり、チェックボックスに見えなくなる
+    range.setDataValidation(checkbox).setNumberFormat('General');
+    // すでに文字で入っている「TRUE」「false」を、チェックの値に直す
+    var last = reg.getLastRow();
+    if (last >= 2) {
+      var cells = reg.getRange(2, col, last - 1, 1);
+      var values = cells.getValues();
+      var fixed = values.map(function (r) { return [checkboxValue_(r[0])]; });
+      if (fixed.some(function (r, j) { return r[0] !== values[j][0]; })) cells.setValues(fixed);
+    }
   });
   clearEmptyRows_(reg);
 
