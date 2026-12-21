@@ -737,7 +737,6 @@ function onJobPostback_(ev, userId, params) {
     appendRecords_(APPLY_SHEET, [{
       appliedAt: now_(), status: APPLY_STATUS.APPLIED, slotId: s.slotId, caseId: s.caseId, title: s.title,
       client: str_(s.client), place: str_(s.place), date: s.date, start: s.start, end: s.end,
-      payUnit: (staffPayTerms_(s.staffPay) || {}).unit || '', payRate: (staffPayTerms_(s.staffPay) || {}).rate || '',
       name: fullName_(staff), phone: staff.phone, userId: userId
     }]);
     var count = apps.filter(function (x) { return x.rec.slotId === s.slotId && x.rec.status !== APPLY_STATUS.CANCELLED; }).length + 1;

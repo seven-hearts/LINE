@@ -1064,8 +1064,11 @@ test('案件応募に手動で追加：重複・同じ日の確定は止め、�
   assert.strictEqual(ctx.manualApplyError_([Object.assign({}, partnerOther, { slotId: 'S-1' })], slot, null, partnerReq, true), '');
 
   const rec = plain(ctx.manualApplyRecord_(slot, staff, { status: '確定', notify: true }, '2026/10/19 12:34:56'));
-  assert.deepStrictEqual([rec.name, rec.userId, rec.payUnit, rec.payRate, rec.notifiedAt, rec.adminMemo, rec.date, rec.start],
-    ['山田 花子', 'U1', '時給', 1200, '', '[10/19 12:34] 手動で追加', '2026/10/21', '09:00']);
+  assert.deepStrictEqual([rec.name, rec.userId, rec.notifiedAt, rec.adminMemo, rec.date, rec.start],
+    ['山田 花子', 'U1', '', '[10/19 12:34] 手動で追加', '2026/10/21', '09:00']);
+  // 「案件応募」にない項目を入れると追加できなくなる
+  const applyKeys = ctx.COLUMNS[ctx.APPLY_SHEET].map((c) => c[0]);
+  Object.keys(rec).forEach((k) => assert.ok(applyKeys.includes(k), '案件応募にない項目: ' + k));
   // 連絡しない・LINE 未登録の人は、あとで自動で送らないよう記録する
   assert.strictEqual(ctx.manualApplyRecord_(slot, staff, { status: '確定', notify: false }, 'x').notifiedAt, '連絡なし（手動で追加）');
   const offline = plain(ctx.manualApplyRecord_(slot, null, { status: '確定', name: ' 鈴木 一 ', phone: '080' }, 'x'));

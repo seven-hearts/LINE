@@ -1281,12 +1281,11 @@ function manualApplyError_(apps, slot, staff, req, isPartner) {
 
 /** 手で追加する応募の行 */
 function manualApplyRecord_(slot, staff, req, now) {
-  var terms = staffPayTerms_(slot.staffPay) || {};
+  // 給与形態・単価は「出勤者リスト」に入れるときに「案件一覧」から入る
   return {
     appliedAt: now, status: req.status, slotId: slot.slotId, caseId: slot.caseId, title: slot.title,
     client: str_(slot.client), place: str_(slot.place),
     date: slot.date, start: slot.start, end: slot.end,
-    payUnit: terms.unit || '', payRate: terms.rate || '',
     name: staff ? fullName_(staff) : str_(req.name),
     phone: staff ? staff.phone : str_(req.phone),
     userId: staff ? staff.userId : '',
