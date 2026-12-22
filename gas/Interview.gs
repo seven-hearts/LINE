@@ -207,6 +207,7 @@ function onInterviewDayPostback_(ev, userId, params) {
   }
   if (params.a === 'ok') {
     writeRecord_(REG_SHEET, userId, { adminMemo: appendMemo_(rec.adminMemo, '当日のリマインド：予定通り参加'), updatedAt: now_() });
+    replyMessage_(ev.replyToken, [textMessage_(interviewOkThanksText_(rec))]);
     return;
   }
   if (params.a === 'change') {
@@ -223,6 +224,12 @@ function onInterviewDayPostback_(ev, userId, params) {
     replyMessage_(ev.replyToken, [textMessage_('ご連絡ありがとうございます。\n面接のキャンセルを承りました。\n\nまたの機会がございましたら、ぜひよろしくお願いいたします。')]);
     notifyAdmin_('本日の面接のキャンセル（選考辞退にしました。面接日時：' + rec.interviewAt + '）', fullName_(rec));
   }
+}
+
+/** 当日のリマインドで「予定通り参加する」を押した人へのお礼 */
+function interviewOkThanksText_(rec) {
+  return fullName_(rec) + ' 様\n\nご連絡ありがとうございます。\n本日の面接、お待ちしております。\n\n' +
+    '面接の5分前に、参加用のご案内をこのトークでお送りします。\nどうぞよろしくお願いいたします。';
 }
 
 /**

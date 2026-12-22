@@ -665,7 +665,9 @@ test('当日のリマインドのボタン：参加・日程変更・キャン�
     const press = (a) => { sent.length = 0; mails.length = 0; c.onInterviewDayPostback_({ replyToken: 'r' }, 'U1', { iv: 'day', a }); };
     db.U1 = rec({ status: S.INTERVIEW_FIXED, interviewAt: '2026/12/23(水) 15:00', adminMemo: '' });
     press('ok');
-    assert.deepStrictEqual(sent, []);
+    assert.strictEqual(sent.length, 1);
+    assert.match(sent[0], /ご連絡ありがとうございます/);
+    assert.match(sent[0], /お待ちしております/);
     assert.strictEqual(db.U1.status, S.INTERVIEW_FIXED);
     assert.match(db.U1.adminMemo, /予定通り参加/);
     press('change');
