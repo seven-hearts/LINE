@@ -206,7 +206,6 @@ function onInterviewDayPostback_(ev, userId, params) {
     return;
   }
   if (params.a === 'ok') {
-    writeRecord_(REG_SHEET, userId, { adminMemo: appendMemo_(rec.adminMemo, '当日のリマインド：予定通り参加'), updatedAt: now_() });
     replyMessage_(ev.replyToken, [textMessage_(interviewOkThanksText_(rec))]);
     return;
   }

@@ -669,7 +669,7 @@ test('当日のリマインドのボタン：参加・日程変更・キャン�
     assert.match(sent[0], /ご連絡ありがとうございます/);
     assert.match(sent[0], /お待ちしております/);
     assert.strictEqual(db.U1.status, S.INTERVIEW_FIXED);
-    assert.match(db.U1.adminMemo, /予定通り参加/);
+    assert.strictEqual(db.U1.adminMemo, ''); // 管理メモには書かない
     press('change');
     assert.deepStrictEqual(sent, ['interviewForm']);
     assert.strictEqual(db.U1.status, S.INTERVIEW_FIXED);
