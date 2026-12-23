@@ -286,20 +286,21 @@ function payrollSource_(src) {
  * WEB総振に取り込む「全銀フォーマット（CSV）」の中身（改行は CRLF。Shift_JIS にするのは呼ぶ側）。
  * ヘッダー・データ・トレーラー・エンドの4種類。振込依頼人コードは WEB総振では使わないので空。
  * 振込元の預金種目は普通預金（1）。新規コードは「0」。
+ * 項目の数は仕様どおり（ヘッダー13・データ16・トレーラー4・エンド2）。多いと「最大項目数をオーバーしました」になる。
  */
 function zenginCsv_(source, payDate, people) {
   var d = parseYmd_(payDate);
   var mmdd = pad2_(d.getMonth() + 1) + pad2_(d.getDate());
   var lines = [];
-  lines.push(['1', '21', '0', '', source.requesterName, mmdd, PAYPAY_BANK_CODE, '', source.branchCode, '', '1', source.accountNumber, '', ''].join(','));
+  lines.push(['1', '21', '0', '', source.requesterName, mmdd, PAYPAY_BANK_CODE, '', source.branchCode, '', '1', source.accountNumber, ''].join(',')); // 13項目
   var total = 0;
   people.forEach(function (p) {
     var a = p.account;
-    lines.push(['2', a.bankCode, '', a.branchCode, '', '', a.accountType, a.accountNumber, a.holder, String(p.net), '0', '', '', '', '', '', ''].join(','));
+    lines.push(['2', a.bankCode, '', a.branchCode, '', '', a.accountType, a.accountNumber, a.holder, String(p.net), '0', '', '', '', '', ''].join(',')); // 16項目
     total += p.net;
   });
-  lines.push(['8', String(people.length), String(total), '', ''].join(','));
-  lines.push(['9', '', ''].join(','));
+  lines.push(['8', String(people.length), String(total), ''].join(',')); // 4項目
+  lines.push(['9', ''].join(',')); // 2項目
   return lines.join('\r\n') + '\r\n';
 }
 
