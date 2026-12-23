@@ -1025,6 +1025,18 @@ function slotsById_() {
  * 「案件応募」で状態を変えたとき・手で追加したとき・1分ごと・setup で呼ぶ。変えた行の数を返す
  */
 function syncAttendance_() {
+  // 確定にしたとき（編集のトリガー）と1分ごとの処理が同時に動くと、同じ人を2行足してしまうので、順番に行う
+  var lock = LockService.getScriptLock();
+  if (lock.hasLock()) return syncAttendanceLocked_();
+  if (!lock.tryLock(20000)) return 0; // 混んでいるときは、次の1分ごとの処理で行う
+  try {
+    return syncAttendanceLocked_();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function syncAttendanceLocked_() {
   var ss = spreadsheet_();
   if (!ss.getSheetByName(APPLY_SHEET) || !ss.getSheetByName(ATTEND_SHEET)) return 0;
   var apps = readAll_(APPLY_SHEET).map(function (x) { return x.rec; });

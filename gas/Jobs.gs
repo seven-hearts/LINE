@@ -1687,6 +1687,7 @@ function attendRecord_(app, slot, now) {
  * - 出勤者リストの「確定」の行で、案件応募で確定でなくなった（行が消えた・辞退・見送り・応募に戻した）→「取消」
  * - 勤務ステータスが連絡欠勤・無断欠勤 →「取消」
  * - 出勤者リストの「取消」の行が、もう一度確定になった →「確定」に戻す（入力済みの勤務時間などはそのまま）
+ * - 同じ人（LINEユーザーID）・同じ枠の2行目以降で、勤務の入力がない →「取消」（二重に追加された行）
  * @param {Array} apps 「案件応募」の行、attends 「出勤者リスト」の行（_row にシートの行番号）、slots 枠ID → 「案件一覧」の行
  * @return {{add: Array, update: Array<{row: number, fields: Object}>}}
  */
@@ -1708,7 +1709,14 @@ function attendanceChanges_(apps, attends, slots, now) {
   var update = [];
   attends.forEach(function (t) {
     var k = nth(seenAttend, t);
-    if (have[k]) return; // 同じ人・同じ枠の2行目以降はさわらない
+    if (have[k]) {
+      // 同じ人・同じ枠の2行目（二重に追加された行）：勤務時間などが入っていなければ「取消」にする（カレンダーの予定も消える）
+      var blank = !str_(t.workStatus) && !str_(t.actualStart) && !str_(t.actualEnd) && !str_(t.paidOn);
+      if (blank && t.status !== ATTEND_CANCELLED) {
+        update.push({ row: t._row, fields: { status: ATTEND_CANCELLED, adminMemo: appendMemo_(t.adminMemo, '二重に追加された行のため自動で取消（この行は削除して構いません）') } });
+      }
+      return;
+    }
     have[k] = t;
     // 確定でも、連絡欠勤・無断欠勤なら「取消」（勤務ステータスを戻せば、また確定）
     var want = confirmed[k] && ABSENT_STATUSES.indexOf(t.workStatus) < 0 ? APPLY_STATUS.CONFIRMED : ATTEND_CANCELLED;

@@ -424,3 +424,27 @@ test('取引先は同じ枠に何人でも出勤者リストに入る（何人�
   assert.deepStrictEqual(plain(c.attendanceChanges_([p, Object.assign({}, p, { status: '辞退' })], two, {}, 'x')),
     { add: [], update: [{ row: 3, fields: { status: '取消' } }] });
 });
+
+test('出勤者リスト：同じ人・同じ枠が二重に入った行は、勤務の入力がなければ取消', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Jobs.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  c.Utilities = { formatDate: () => '12/23 17:42' };
+  const apps = [{ slotId: 'S1', userId: 'U1', status: '確定' }, { slotId: 'S2', userId: 'U1', status: '確定' }];
+  const attends = [
+    { _row: 2, slotId: 'S1', userId: 'U1', status: '確定', adminMemo: '' },
+    { _row: 3, slotId: 'S1', userId: 'U1', status: '確定', adminMemo: '' },                  // 二重 → 取消
+    { _row: 4, slotId: 'S2', userId: 'U1', status: '確定' },
+    { _row: 5, slotId: 'S2', userId: 'U1', status: '確定', actualStart: '9:00' }            // 入力あり → さわらない
+  ];
+  const ch = plain(c.attendanceChanges_(apps, attends, {}, 'x'));
+  assert.deepStrictEqual(ch.add, []);
+  assert.strictEqual(ch.update.length, 1);
+  assert.strictEqual(ch.update[0].row, 3);
+  assert.strictEqual(ch.update[0].fields.status, '取消');
+  assert.match(ch.update[0].fields.adminMemo, /二重/);
+  // 取消にした後は何もしない
+  attends[1].status = '取消';
+  assert.deepStrictEqual(plain(c.attendanceChanges_(apps, attends, {}, 'x')), { add: [], update: [] });
+});
