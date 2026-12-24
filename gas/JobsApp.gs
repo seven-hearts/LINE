@@ -94,6 +94,9 @@ function migrateJobColumns_(sh) {
   });
   var header = headerMap_(sh);
   if (header['支払い'] !== undefined) sh.deleteColumn(header['支払い'] + 1);
+  // 「人数」を「募集人数」に名前を変える
+  header = headerMap_(sh);
+  if (header['人数'] !== undefined && header['募集人数'] === undefined) sh.getRange(1, header['人数'] + 1).setValue('募集人数');
   // 「確定人数」を「応募人数」のすぐ右に足す
   header = headerMap_(sh);
   if (header['応募人数'] !== undefined && header['確定人数'] === undefined) {

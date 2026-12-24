@@ -622,9 +622,12 @@ test('以前の「案件一覧」の列を今の形にする：服装／持ち�
   assert.strictEqual(grid[0].length, 8);
   // 今の列の並び（新しく作るシート）：場所の右に住所・アクセス、持ち物の右にその他備考、「支払い」はない
   const labels = plain(c.COLUMNS[c.JOB_SHEET].map((x) => x[1]));
-  assert.deepStrictEqual(labels.slice(2, 4), ['場所', '住所・アクセス']);
-  assert.deepStrictEqual(labels.slice(13, 17), ['服装', '持ち物', 'その他備考', '単位']);
-  assert.deepStrictEqual(labels.slice(6, 8), ['日程', '月']);
+  assert.deepStrictEqual(labels.slice(3, 5), ['場所', '住所・アクセス']);
+  assert.deepStrictEqual(labels.slice(labels.indexOf('服装'), labels.indexOf('服装') + 4), ['服装', '持ち物', 'その他備考', '単位']);
+  // 募集状況が一番左。月・日程・募集人数・応募人数・確定人数の順
+  assert.strictEqual(labels[0], '募集状況');
+  assert.deepStrictEqual(labels.slice(7, 12), ['月', '日程', '募集人数', '応募人数', '確定人数']);
+  assert.ok(!labels.includes('人数'));
   assert.strictEqual(labels[labels.indexOf('集合場所') + 1], '集合備考');
   assert.ok(!labels.includes('備考'));
   assert.ok(!labels.includes('支払い'));
@@ -1576,4 +1579,14 @@ test('日程の右に「月」：2026/12 の形で自動で入れる', () => {
   const next = plain(ctx.monthColumnValues_([['2026/12/05'], [''], ['2027/01/07']], [['2026/12'], [''], ['']]));
   assert.deepStrictEqual(next, [['2026/12'], [''], ['2027/01']]);
   assert.strictEqual(ctx.monthColumnValues_([['2026/12/05']], [['2026/12']]), null); // 変わらなければ書かない
+});
+
+test('確定人数が募集人数に達したら「募集終了」にする（確定人数が変わったときだけ）', () => {
+  const apps = [{ slotId: 'S1', userId: 'U1', status: '確定' }, { slotId: 'S1', userId: 'U2', status: '確定' }];
+  const job = (o) => Object.assign({ _row: 2, slotId: 'S1', headcount: 2, applied: 2, confirmed: 1, recruit: '募集中' }, o);
+  assert.deepStrictEqual(plain(ctx.slotCountChanges_([job({})], apps)), [{ row: 2, fields: { confirmed: 2, recruit: '募集終了' } }]);
+  assert.deepStrictEqual(plain(ctx.slotCountChanges_([job({ headcount: '3' })], apps)), [{ row: 2, fields: { confirmed: 2 } }]); // まだ足りない
+  assert.deepStrictEqual(plain(ctx.slotCountChanges_([job({ headcount: '' })], apps)), [{ row: 2, fields: { confirmed: 2 } }]);  // 募集人数なし
+  // 手で「募集中」に戻したあと、確定人数が変わらなければそのまま
+  assert.deepStrictEqual(plain(ctx.slotCountChanges_([job({ confirmed: 2 })], apps)), []);
 });

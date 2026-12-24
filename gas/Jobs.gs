@@ -1240,6 +1240,9 @@ function slotCountChanges_(jobs, apps) {
     var f = {};
     if (toNum_(j.applied) !== c.applied) f.applied = c.applied;
     if (toNum_(j.confirmed) !== c.confirmed) f.confirmed = c.confirmed;
+    // 確定人数が募集人数に達したら「募集終了」に（確定人数が変わったときだけ。あとで手で「募集中」に戻すこともできる）
+    var need = toNum_(j.headcount);
+    if (f.confirmed !== undefined && need > 0 && c.confirmed >= need && j.recruit === RECRUIT.OPEN) f.recruit = RECRUIT.CLOSED;
     if (Object.keys(f).length) out.push({ row: j._row, fields: f });
   });
   return out;

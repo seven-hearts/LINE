@@ -169,14 +169,18 @@ for (var shiftDay_ = 1; shiftDay_ <= 31; shiftDay_++) COLUMNS[SHIFT_SHEET].push(
 
 // 「案件一覧」の列。既存のシートは setup（reorderColumns_）でこの順に並べ直す。
 COLUMNS[JOB_SHEET] = [
+  ['recruit', '募集状況'],   // 募集中 / 募集終了（確定人数が募集人数に達すると自動で募集終了）
   ['client', '取引先名'],
   ['title', 'タイトル'],
   ['place', '場所'],
   ['address', '住所・アクセス'],
   ['work', '仕事内容'],
   ['role', 'ポジション'], // D / AD / ST
-  ['date', '日程'],
   ['month', '月'],          // 日程の年月（例：2026/12。自動）
+  ['date', '日程'],
+  ['headcount', '募集人数'], // 以前の「人数」
+  ['applied', '応募人数'],   // 辞退以外の応募（自動）
+  ['confirmed', '確定人数'], // 状態が「確定」の応募（自動）
   ['start', '開始時間'],
   ['end', '終了時間'],
   ['weekday', '曜日'],
@@ -195,7 +199,6 @@ COLUMNS[JOB_SHEET] = [
   ['salesMonth', '売上計上月'],
   ['paymentMonth', '入金予定月'],
   // ---- ここから追加の列 ----
-  ['headcount', '人数'],
   ['conditions', '募集条件'],
   ['meetingTime', '集合時間'],
   ['meetingPlace', '集合場所'],
@@ -206,11 +209,8 @@ COLUMNS[JOB_SHEET] = [
   ['staffTransport', 'スタッフ向け交通費'],
   ['detailImages', '詳細連絡の画像'], // Google ドライブのファイルID（カンマ区切り）
   ['detailPdfs', '詳細連絡のPDF'],   // 1行に1つ「ファイルID ファイル名」（詳細連絡の本文にリンクを入れる）
-  ['recruit', '募集状況'],
   ['sentAt', '配信日時'],
   ['sentCount', '配信人数'],
-  ['applied', '応募人数'],         // 辞退以外の応募（自動）
-  ['confirmed', '確定人数'],       // 状態が「確定」の応募（自動）
   ['prefecture', '都道府県'],
   ['genderReq', '性別'],
   ['caseId', '案件ID'],
