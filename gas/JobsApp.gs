@@ -1049,7 +1049,26 @@ function syncAttendanceLocked_() {
     ch.add.forEach(function (r, i) { rows.push(first + i); });
   }
   recalcPayRows_(rows); // 請求（取消の行は空にする）と給与
+  fillAttendKana_();
   return rows.length;
+}
+
+/** 「出勤者リスト」のフリガナが空の行に、「スタッフ登録」のフリガナを入れる（空の行があるときだけ「スタッフ登録」を読む） */
+function fillAttendKana_() {
+  var sh = spreadsheet_().getSheetByName(ATTEND_SHEET);
+  if (!sh || sh.getLastRow() < 2) return;
+  var h = headerMap_(sh);
+  if (h['フリガナ'] === undefined || h['LINEユーザーID'] === undefined) return;
+  var n = sh.getLastRow() - 1;
+  var ids = sh.getRange(2, h['LINEユーザーID'] + 1, n, 1).getValues().map(function (r) { return r[0]; });
+  var kanaRange = sh.getRange(2, h['フリガナ'] + 1, n, 1);
+  var kanas = kanaRange.getValues().map(function (r) { return r[0]; });
+  var need = ids.some(function (id, i) { return str_(id) && !str_(kanas[i]); });
+  if (!need) return;
+  var byUser = {};
+  readAll_(REG_SHEET).forEach(function (x) { if (x.rec.userId) byUser[str_(x.rec.userId)] = regKana_(x.rec); });
+  var next = attendKanaValues_(ids, kanas, byUser);
+  if (next) kanaRange.setValues(next);
 }
 
 /** 「出勤者リスト」を手で編集したとき（onStatusEdit から）：勤務時間・単価・手当・交通費・請求額（手入力）なら計算し直す */

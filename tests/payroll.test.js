@@ -448,3 +448,17 @@ test('出勤者リスト：同じ人・同じ枠が二重に入った行は、�
   attends[1].status = '取消';
   assert.deepStrictEqual(plain(c.attendanceChanges_(apps, attends, {}, 'x')), { add: [], update: [] });
 });
+
+test('出勤者リストのフリガナ：空の行だけ「スタッフ登録」から入れる', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Jobs.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  assert.strictEqual(c.regKana_({ lastNameKana: 'ヤマダ', firstNameKana: 'タロウ' }), 'ヤマダ タロウ');
+  const by = { U1: 'ヤマダ タロウ', U2: 'サトウ ハナコ' };
+  assert.deepStrictEqual(plain(c.attendKanaValues_(['U1', '', 'U2', 'U9'], ['', '', 'テガキ', ''], by)),
+    [['ヤマダ タロウ'], [''], ['テガキ'], ['']]); // 手で入れたフリガナ・取引先の行はそのまま
+  assert.strictEqual(c.attendKanaValues_(['U1'], ['ヤマダ タロウ'], by), null);
+  const labels = plain(c.COLUMNS[c.ATTEND_SHEET]).map((x) => x[1]);
+  assert.strictEqual(labels.indexOf('フリガナ'), labels.indexOf('氏名') + 1);
+});

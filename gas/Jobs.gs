@@ -1668,6 +1668,26 @@ function attendKey_(a) {
   return str_(a.slotId) + '|' + (str_(a.userId) || 'n:' + clientKey_(a.name));
 }
 
+/**
+ * 「出勤者リスト」のフリガナの列：空で、LINEユーザーIDから「スタッフ登録」のフリガナが分かる行だけ入れる。
+ * userIds・kanas は行ごと、byUser は LINEユーザーID → フリガナ。変える行がなければ null
+ */
+function attendKanaValues_(userIds, kanas, byUser) {
+  var changed = false;
+  var out = kanas.map(function (k, i) {
+    var cur = str_(k);
+    var want = byUser[str_(userIds[i])] || '';
+    if (!cur && want) { changed = true; return [want]; }
+    return [cur];
+  });
+  return changed ? out : null;
+}
+
+/** 「スタッフ登録」の1行 → フリガナ（「ヤマダ タロウ」） */
+function regKana_(rec) {
+  return [str_(rec.lastNameKana), str_(rec.firstNameKana)].filter(String).join(' ');
+}
+
 /** 確定したときに「出勤者リスト」に入れる行（slot は「案件一覧」の行。なければ「案件応募」の値だけで作る） */
 function attendRecord_(app, slot, now) {
   slot = slot || {};
