@@ -222,7 +222,10 @@ test('出勤者リスト：給与を書き、割増のある行の勤務時間�
   assert.deepStrictEqual(bg['実働時間'], [null, '#fff59d', '#fff59d']);
   // 計算し直した給与額が振り込んだ額と違うので、管理メモに差額を書く（4行目＝3行目のデータ）
   assert.strictEqual(cells['4:管理メモ'], '[12/21 12:00] 計算し直した給与額は¥17,400（振込済み¥9,600・差額＋¥7,800）');
-  assert.strictEqual(Object.keys(cells).length, 1);
+  // 請求開始・終了時間に勤務開始・終了時間が入る（3行 × 2）
+  assert.strictEqual(cells['2:請求開始時間'], '09:00');
+  assert.strictEqual(cells['3:請求終了時間'], '23:00');
+  assert.strictEqual(Object.keys(cells).length, 7);
 });
 
 test('1分ごとの給与の見直し：合っていない行だけ計算し直す（時刻の書式のセルは表示どおりに読む・振込済みは金額を残して内訳を入れる）', () => {
@@ -240,7 +243,7 @@ test('1分ごとの給与の見直し：合っていない行だけ計算し直�
   const grid = [
     labels,
     row({ actualStart: '9:00', actualEnd: '18:00', actualBreak: 1, payUnit: '時給', payRate: 1200, actualHours: 8, overtimeHours: 0, nightHours: 0,
-      basePay: 9600, overtimePay: 0, nightPay: 0, pay: 9600, incomeTax: 0, netPay: 9600 }), // 合っている
+      basePay: 9600, overtimePay: 0, nightPay: 0, pay: 9600, incomeTax: 0, netPay: 9600, billStart: '9:00', billEnd: '18:00' }), // 合っている
     row({ actualStart: '9:00', actualEnd: '19:00', actualBreak: 1, payUnit: '時給', payRate: 1200, actualHours: 8, pay: 9600, incomeTax: 0, netPay: 9600 }), // 勤務終了を変えたのに古いまま
     row({ actualStart: shifted(14, 0), actualEnd: shifted(22, 0), actualBreak: 1, payUnit: '時給', payRate: 1200 }), // 時刻の書式
     row({ actualStart: '9:00', actualEnd: '19:00', actualBreak: 1, payUnit: '時給', payRate: 1200, actualHours: 8, pay: 9600, paidOn: '2026/11/25' }) // 振込済み
@@ -479,4 +482,23 @@ test('出勤者リストのフリガナ：空の行だけ「スタッフ登録�
   assert.strictEqual(c.attendKanaValues_(['U1'], ['ヤマダ タロウ'], by), null);
   const labels = plain(c.COLUMNS[c.ATTEND_SHEET]).map((x) => x[1]);
   assert.strictEqual(labels.indexOf('フリガナ'), labels.indexOf('氏名') + 1);
+});
+
+test('請求開始・終了時間：勤務開始・終了時間を入れる。手で変えた請求の時間はそのまま', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Jobs.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const f = (app, olds) => plain(c.billTimeFills_(Object.assign({ actualStart: '', actualEnd: '', billStart: '', billEnd: '' }, app), olds));
+  assert.deepStrictEqual(f({ actualStart: '9:00', actualEnd: '18:00' }), { billStart: '09:00', billEnd: '18:00' }); // 空欄に入れる
+  assert.deepStrictEqual(f({ actualStart: '9:00', billStart: '09:00' }), {});                                      // 入っている
+  assert.deepStrictEqual(f({ actualStart: '9:30', billStart: '9:00' }), {});                                       // 手で変えたもの（編集でない）はそのまま
+  // 勤務開始時間を 9:00 → 9:30 に編集：請求開始時間が 9:00（合わせていた）なら 9:30 に
+  assert.deepStrictEqual(f({ actualStart: '9:30', billStart: '9:00' }, { actualStart: 0.375 }), { billStart: '09:30' });
+  assert.deepStrictEqual(f({ actualStart: '9:30', billStart: '9:00' }, { actualStart: '9:00' }), { billStart: '09:30' });
+  // 請求開始時間を手で 10:00 にしていれば、勤務の時間を変えてもそのまま
+  assert.deepStrictEqual(f({ actualStart: '9:30', billStart: '10:00' }, { actualStart: '9:00' }), {});
+  // 勤務の時間を消したら、合わせていた請求の時間も消す
+  assert.deepStrictEqual(f({ actualStart: '', billStart: '09:00' }, { actualStart: '9:00' }), { billStart: '' });
+  assert.strictEqual(c.cellTimeText_('0.75'), '18:00');
 });

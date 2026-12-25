@@ -853,14 +853,22 @@ function onApplyEdit_(e) {
 }
 
 /** 勤務時間・休憩・給与形態・単価・手当・交通費を編集した行の、実働時間・給与額・所得税・振込総額を計算し直す */
-function updateWorkPay_(sh, header, range) {
+function updateWorkPay_(sh, header, range, e) {
   if (header['給与額'] === undefined || header['実働時間'] === undefined) return;
   var from = range.getColumn(), to = range.getLastColumn();
   var touched = PAY_INPUT_LABELS.some(function (l) { return header[l] !== undefined && header[l] + 1 >= from && header[l] + 1 <= to; });
   if (!touched) return;
   var firstRow = Math.max(range.getRow(), 2), lastRow = range.getLastRow();
   if (lastRow < firstRow) return;
-  writePayRows_(sh, header, firstRow, sh.getRange(firstRow, 1, lastRow - firstRow + 1, sh.getLastColumn()).getValues());
+  // 1つのセルで勤務開始・終了時間を変えたときは、編集前の時間を渡す（請求の時間を手で変えていなければ合わせる）
+  var olds = null;
+  if (e && from === to && firstRow === lastRow) {
+    BILL_TIME_PAIRS.forEach(function (p) {
+      var l = labelOf_(ATTEND_SHEET, p[0]);
+      if (header[l] !== undefined && header[l] + 1 === from) { olds = {}; olds[p[0]] = e.oldValue === undefined ? '' : e.oldValue; }
+    });
+  }
+  writePayRows_(sh, header, firstRow, sh.getRange(firstRow, 1, lastRow - firstRow + 1, sh.getLastColumn()).getValues(), false, null, olds ? [olds] : null);
 }
 
 /** 黄色：時間外（8時間超）・深夜（22時〜5時）の割増がある行の、勤務時間のセル */
@@ -891,7 +899,7 @@ function withDisplayTimes_(sh, header, firstRow, values) {
  * firstRow から続く行（values はその行の値）の、実働時間・給与額・所得税・振込総額を書き、割増のある行の勤務時間を黄色にする。
  * 給与振込日が入っている行（振込データを作った行）は、変えない
  */
-function writePayRows_(sh, header, firstRow, values, timesShown, slots) {
+function writePayRows_(sh, header, firstRow, values, timesShown, slots, olds) {
   if (!values.length) return;
   if (!timesShown) values = withDisplayTimes_(sh, header, firstRow, values);
   slots = slots || slotsById_();
@@ -901,6 +909,14 @@ function writePayRows_(sh, header, firstRow, values, timesShown, slots) {
   var memos = []; // 振込済みで、計算し直した給与額が振り込んだ額と違う行の管理メモ
   values.forEach(function (v, k) {
     var app = rowToRecord_(ATTEND_SHEET, header, v);
+    // 請求開始・終了時間に勤務開始・終了時間を入れる（手で変えた請求の時間はそのまま）
+    var fills = billTimeFills_(app, olds && olds[k]);
+    Object.keys(fills).forEach(function (key) {
+      var l = labelOf_(ATTEND_SHEET, key);
+      if (header[l] === undefined) return;
+      app[key] = fills[key];
+      sh.getRange(firstRow + k, header[l] + 1).setValue(fills[key]);
+    });
     var f = rowPayFields_(app, slots[app.slotId]);
     // 請求は振込済みでも「案件一覧」に合わせる
     BILL_OUTPUT_COLUMNS.forEach(function (c) { out[c[1]].push([f[c[0]]]); });
@@ -993,7 +1009,8 @@ function syncPayRows_() {
     // 列があるものだけ比べる（setup 前で列がないものは比べない）。振込済みの行は、振り込んだ金額の列は比べない
     var paid = !!str_(app.paidOn);
     var cols = PAY_OUTPUT_COLUMNS.concat(BILL_OUTPUT_COLUMNS).filter(function (c) { return !(paid && PAY_KEEP_WHEN_PAID.indexOf(c[0]) >= 0); });
-    var ok = cols.every(function (c) { return header[c[1]] === undefined || same(app[c[0]], f[c[0]]); }) && !paidPayMemo_(app, f);
+    var ok = cols.every(function (c) { return header[c[1]] === undefined || same(app[c[0]], f[c[0]]); }) && !paidPayMemo_(app, f) &&
+      !Object.keys(billTimeFills_(app)).length;
     if (ok) return;
     writePayRows_(sh, header, k + 2, [v], true, slots);
     fixed++;
@@ -1088,7 +1105,7 @@ function fillAttendKana_() {
 function onAttendEdit_(e) {
   var sh = e.range.getSheet();
   try {
-    updateWorkPay_(sh, headerMap_(sh), e.range);
+    updateWorkPay_(sh, headerMap_(sh), e.range, e);
   } catch (err) {
     console.error('updateWorkPay failed', err && err.stack || err);
     logError_('出勤者リスト：給与・請求の計算', '', err);

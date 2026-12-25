@@ -225,6 +225,37 @@ function normalizeTime_(s) {
   return pad2_(+m[1]) + ':' + pad2_(+(m[2] || 0));
 }
 
+/** onEdit の oldValue（時刻のセルは「0.375」のような数）→「09:00」 */
+function cellTimeText_(v) {
+  var s = str_(v);
+  if (/^\d*\.\d+$|^0$/.test(s) && +s < 1) {
+    var m = Math.round(+s * 1440);
+    return pad2_(Math.floor(m / 60)) + ':' + pad2_(m % 60);
+  }
+  return normalizeTime_(s);
+}
+
+/**
+ * 「出勤者リスト」の請求開始・終了時間に、勤務開始・終了時間を入れる（変える列 → 値。変えないものは入れない）。
+ * - 請求の時間が空欄で、勤務の時間が入っていれば、その時間を入れる
+ * - 勤務の時間を編集したとき（olds に編集前の勤務の時間）は、請求の時間が空欄か編集前の勤務の時間と同じ（手で変えていない）なら、新しい時間に合わせる
+ * - 請求の時間を手で変えていれば、そのまま
+ */
+var BILL_TIME_PAIRS = [['actualStart', 'billStart'], ['actualEnd', 'billEnd']];
+function billTimeFills_(app, olds) {
+  var out = {};
+  BILL_TIME_PAIRS.forEach(function (p) {
+    var act = normalizeTime_(app[p[0]]), bill = normalizeTime_(app[p[1]]);
+    var follow = olds && Object.prototype.hasOwnProperty.call(olds, p[0]);
+    if (follow && (bill === '' || bill === cellTimeText_(olds[p[0]]))) {
+      if (bill !== act) out[p[1]] = act;
+    } else if (bill === '' && act && !str_(app[p[1]])) {
+      out[p[1]] = act;
+    }
+  });
+  return out;
+}
+
 function minutesOf_(hhmm) {
   var t = normalizeTime_(hhmm);
   if (!t) return null;
