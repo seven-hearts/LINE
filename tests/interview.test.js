@@ -232,7 +232,7 @@ test('1分ごとの自動処理で、カレンダーに登録・移動・削除�
     // この確認は LINEコール（Google Meet は下の別の確認）
     PropertiesService: { getScriptProperties: () => ({ getProperties: () => Object.assign({ INTERVIEW_METHOD: 'line' }, props), getProperty: (k) => props[k] || null }) },
     CalendarApp: { getDefaultCalendar: () => null, getCalendarById: () => null, getCalendarsByName: (n) => (n === '面接' ? [calendar] : []) },
-    CacheService: { getScriptCache: () => ({ get: (k) => cacheStore[k] || null, put: (k, v) => { cacheStore[k] = v; } }) }
+    CacheService: { getScriptCache: () => ({ get: (k) => cacheStore[k] || null, put: (k, v) => { cacheStore[k] = v; }, remove: (k) => { delete cacheStore[k]; } }) }
   });
   vm.runInContext(`
     sheet_ = function () {
@@ -403,7 +403,7 @@ test('1分ごとの自動処理で、カレンダーの予定に Google Meet を
     __db: db, __header: header, __errors: errors, __pushed: pushed, __admin: admin,
     PropertiesService: { getScriptProperties: () => ({ getProperties: () => ({}), getProperty: () => null }) },
     CalendarApp: { getDefaultCalendar: () => null, getCalendarsByName: (n) => (n === '面接' ? [calendar] : []) },
-    CacheService: { getScriptCache: () => ({ get: (k) => cacheStore[k] || null, put: (k, v) => { cacheStore[k] = v; } }) },
+    CacheService: { getScriptCache: () => ({ get: (k) => cacheStore[k] || null, put: (k, v) => { cacheStore[k] = v; }, remove: (k) => { delete cacheStore[k]; } }) },
     Utilities: { getUuid: () => 'uuid', formatDate: () => '' }
   });
   vm.runInContext(`
@@ -721,4 +721,36 @@ test('チェックボックスの値：文字の TRUE / false をチェックの
   assert.strictEqual(ctx.checkboxValue_(false), false);
   assert.strictEqual(ctx.checkboxValue_(''), '');
   assert.strictEqual(ctx.checkboxValue_('x'), 'x');
+});
+
+test('1分ごとの処理：前の回がまだ動いていれば何もしない。シフトの案内は同じ人・同じ月に1回だけ', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Shift.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const store = {};
+  c.CacheService = { getScriptCache: () => ({ get: (k) => store[k] || null, put: (k, v) => { store[k] = v; }, remove: (k) => { delete store[k]; } }) };
+  c.console = { log: () => {}, error: () => {} };
+  let runs = 0;
+  vm.runInContext('runSchedulerOnce_ = function () { __runs(); runScheduler(); };', Object.assign(c, { __runs: () => { runs++; } })); // 動いている途中に次の回が始まった
+  c.runScheduler();
+  assert.strictEqual(runs, 1);
+  assert.strictEqual(store['scheduler:running'], undefined); // 終わったら次の回が動ける
+  vm.runInContext("runSchedulerOnce_ = function () { throw new Error('x'); };", c);
+  assert.throws(() => c.runScheduler());
+  assert.strictEqual(store['scheduler:running'], undefined); // エラーでも残さない
+
+  const sent = [];
+  c.__sent = sent;
+  vm.runInContext("pushMessage_ = function (id) { __sent.push(id); return __ok ? {} : null; }; writeRecord_ = function () {}; shiftRequestMessages_ = function () { return []; };", Object.assign(c, { __ok: true }));
+  const r = { userId: 'U1', lastName: '山田', firstName: '花子' };
+  assert.strictEqual(c.sendShiftRequest_(r, '2027-01'), true);
+  assert.strictEqual(c.sendShiftRequest_(r, '2027-01'), true);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(sent)), ['U1']);
+  // 送れなかったときは、あとで送り直せる
+  c.__ok = false;
+  assert.strictEqual(c.sendShiftRequest_({ userId: 'U2' }, '2027-01'), false);
+  c.__ok = true;
+  assert.strictEqual(c.sendShiftRequest_({ userId: 'U2' }, '2027-01'), true);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(sent)), ['U1', 'U2', 'U2']);
 });

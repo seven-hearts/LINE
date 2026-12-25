@@ -437,10 +437,16 @@ function hasShiftRequestColumn_(header) {
 }
 
 function sendShiftRequest_(rec, key) {
+  // 同じ人・同じ月には1回だけ（シートへの記録が間に合わないうちに、別の処理がもう一度送らないように）
+  var cache = CacheService.getScriptCache();
+  var mark = 'shiftreq:' + rec.userId + ':' + key;
+  if (cache.get(mark)) return true;
+  cache.put(mark, '1', 21600);
   if (pushMessage_(rec.userId, shiftRequestMessages_(rec, key))) {
     writeRecord_(REG_SHEET, rec.userId, { shiftRequestedMonth: shiftMonthLabel_(key) });
     return true;
   }
+  cache.remove(mark); // 送れなかったときは、あとで送り直せるように
   return false;
 }
 

@@ -725,7 +725,25 @@ function sendRejectionsNow() {
  * リマインド・通話ボタン・不採用通知・シフト提出の案内のうち、送る時刻になったものを送る。
  * シフトが提出されていれば、その月のシフト集計を作り直す（Shift.gs）。
  */
+/** 1分ごとの処理が前の回と重なっていないか（前の回が1分以上かかると、同じ人に二重に送ってしまうため） */
+var SCHEDULER_RUNNING_KEY = 'scheduler:running';
+var SCHEDULER_RUNNING_SECONDS = 600; // 途中で止まっても、10分たてば次の回が動く
+
 function runScheduler() {
+  var cache = CacheService.getScriptCache();
+  if (cache.get(SCHEDULER_RUNNING_KEY)) {
+    console.log('前の回の処理がまだ動いているので、今回は何もしません');
+    return;
+  }
+  cache.put(SCHEDULER_RUNNING_KEY, String(Date.now()), SCHEDULER_RUNNING_SECONDS);
+  try {
+    runSchedulerOnce_();
+  } finally {
+    cache.remove(SCHEDULER_RUNNING_KEY);
+  }
+}
+
+function runSchedulerOnce_() {
   setupIfUpdated_(); // 新しい版になっていたら setup を1回だけ実行する（Code.gs）
   var sh = sheet_(REG_SHEET);
   if (sh.getLastRow() < 2) {
