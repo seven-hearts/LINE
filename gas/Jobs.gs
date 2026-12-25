@@ -18,7 +18,7 @@ var APPLY_STATUS = {
 
 /** 「出勤者リスト」で、実働時間・給与額・請求額の計算に使う列（ここを編集すると計算し直す） */
 var PAY_INPUT_LABELS = ['勤務ステータス', '勤務開始時間', '勤務終了時間', '休憩時間', '給与形態', '単価', '手当', '交通費（往復）',
-  '請求開始時間', '請求終了時間', '請求額（手入力）'];
+  '請求開始時間', '請求終了時間', '請求額（手入力）', '手当（請求）'];
 /** 「出勤者リスト」で自動で計算して書き込む給与の列（rowPayFields_ のキー → 見出し。振込済みの行は変えない） */
 var PAY_OUTPUT_COLUMNS = [
   ['actualHours', '実働時間'], ['overtimeHours', '時間外（時間）'], ['nightHours', '深夜（時間）'],
@@ -27,7 +27,7 @@ var PAY_OUTPUT_COLUMNS = [
 ];
 /** 「出勤者リスト」で自動で計算して書き込む請求の列（給与の振込済みでも「案件一覧」に合わせて計算し直す） */
 var BILL_OUTPUT_COLUMNS = [
-  ['billRate', '請求単価'], ['billHours', '請求時間'], ['billAuto', '請求額（自動）'], ['billExtras', '交通費・食費（請求）'], ['billTotal', '請求合計']
+  ['billRate', '請求単価'], ['billHours', '請求時間'], ['billAuto', '請求額（自動）'], ['billTransport', '交通費（請求）'], ['billMeal', '食費（請求）'], ['billTotal', '請求合計']
 ];
 /** 振込済み（給与振込日あり）の行で変えない列（実際に振り込んだ金額）。実働時間・時間外・深夜・基本給・割増は計算して入れる */
 var PAY_KEEP_WHEN_PAID = ['pay', 'incomeTax', 'netPay'];

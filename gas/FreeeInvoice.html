@@ -137,9 +137,10 @@ $('check').onclick = function () {
         '<div class="meta">' + esc(inv.subject) + '／請求日 ' + esc(inv.billingDate) + '／支払期日 ' + esc(inv.paymentDate) + '／' + inv.rowCount + '行</div>' +
         '<table><tr><th>品名</th><th class="n">数量</th><th class="n">単価</th><th class="n">金額</th></tr>' +
         inv.lines.map(function (l) {
-          return '<tr><td>' + esc(l.description) + '</td><td class="n">' + esc(l.quantity) + ' ' + esc(l.unit) + '</td><td class="n">' + yen(l.unitPrice) + '</td><td class="n">' + yen(l.amount) + '</td></tr>';
+          return '<tr><td>' + esc(l.description) + (l.taxRate === 0 ? ' <small>（消費税0%）</small>' : '') + '</td><td class="n">' + esc(l.quantity) + ' ' + esc(l.unit) + '</td><td class="n">' + yen(l.unitPrice) + '</td><td class="n">' + yen(l.amount) + '</td></tr>';
         }).join('') +
         '<tr class="sum"><td colspan="3" class="n">小計（税抜）</td><td class="n">' + yen(inv.subtotal) + '</td></tr>' +
+        (inv.taxFree ? '<tr class="sum"><td colspan="3" class="n">うち消費税0%（交通費）</td><td class="n">' + yen(inv.taxFree) + '</td></tr>' : '') +
         '<tr class="sum"><td colspan="3" class="n">消費税（10%）</td><td class="n">' + yen(inv.tax) + '</td></tr></table>' +
         (inv.problems.length ? '<div class="problem">シートを直してから、もう一度「内容を確認」を押してください：\n' + esc(inv.problems.join('\n')) + '</div>' : '') +
         (inv.warnings.length ? '<div class="warn">確認してください：\n' + esc(inv.warnings.join('\n')) + '</div>' : '') +

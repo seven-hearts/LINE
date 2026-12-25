@@ -26,6 +26,7 @@ function setupJobSheets_(ss) {
   migrateToAttendance_(ss);
   ensureSheet_(ss, APPLY_SHEET);
   reorderColumns_(ss.getSheetByName(APPLY_SHEET), APPLY_SHEET);
+  migrateAttendBillColumns_(ss.getSheetByName(ATTEND_SHEET));
   var attend = ensureSheet_(ss, ATTEND_SHEET);
   reorderColumns_(attend, ATTEND_SHEET);
   ensureSheet_(ss, IMPORT_SHEET);
@@ -55,7 +56,7 @@ function setupJobSheets_(ss) {
   tcol('勤務ステータス').setDataValidation(
     SpreadsheetApp.newDataValidation().requireValueInList(workValues, true).setAllowInvalid(false).build());
   ['交通費（往復）', '単価', '基本給', '時間外割増', '深夜割増', '給与額', '手当', '所得税（丙欄）', '振込総額',
-    '請求単価', '請求額（自動）', '請求額（手入力）', '交通費・食費（請求）', '請求合計'].forEach(function (l) { tcol(l).setNumberFormat('¥#,##0'); });
+    '請求単価', '請求額（自動）', '請求額（手入力）', '交通費（請求）', '食費（請求）', '手当（請求）', '請求合計'].forEach(function (l) { tcol(l).setNumberFormat('¥#,##0'); });
   ['実働時間', '時間外（時間）', '深夜（時間）', '請求時間'].forEach(function (l) { tcol(l).setNumberFormat('0.##'); });
   // 休憩時間・請求開始時間・請求終了時間は書式なしテキスト（「1:00」「9:00」と入れても時刻に変わらないように）。時刻に変わってしまった休憩は文字に戻す
   ['休憩時間', '請求開始時間', '請求終了時間'].forEach(function (l) { tcol(l).setNumberFormat('@'); });
@@ -104,6 +105,15 @@ function migrateJobColumns_(sh) {
     sh.insertColumnAfter(col);
     if (sh.getMaxRows() > 1) sh.getRange(2, col + 1, sh.getMaxRows() - 1, 1).clearDataValidations();
     sh.getRange(1, col + 1, 1, 1).setValues([['確定人数']]);
+  }
+}
+
+/** 「出勤者リスト」の「交通費・食費（請求）」を「交通費（請求）」にする（食費・手当の列は setup で足す。金額は計算し直す） */
+function migrateAttendBillColumns_(sh) {
+  if (!sh || !sh.getLastColumn()) return;
+  var header = headerMap_(sh);
+  if (header['交通費・食費（請求）'] !== undefined && header['交通費（請求）'] === undefined) {
+    sh.getRange(1, header['交通費・食費（請求）'] + 1).setValue('交通費（請求）');
   }
 }
 

@@ -2,9 +2,9 @@
  * freee会計の請求書（freee請求書 API）を、シート「案件一覧」から作る。
  *
  * - メニュー「freee に請求書を作る」→ 月を選ぶ → 取引先・タイトルごとの内容を確認 → freee に「送付待ち」の請求書を作成
- * - 請求額 = 単価 × 時間（開始〜終了。休憩時間を含む）× 人数。日給は 単価 × 人数
- *   「出勤者リスト」に確定の人がいる枠は、その人たちの実際の勤務開始〜終了時間（未入力の人は予定の時間）と人数で計算する
- * - 交通費・食費は、明細に別の行で入れる（1人あたりの金額 × 人数）
+ * - 金額は「出勤者リスト」の請求の列（請求単価〜請求合計）から。数量＝人数、単価＝1人の請求額（同じ金額・時間の人は1行にまとめる）
+ *   「出勤者リスト」に確定の人がいない枠は請求しない
+ * - 交通費（消費税0%。パワープロジェクトは10%込み）・食費・手当（請求）は、明細に別の行で入れる
  * - 末締め。支払期日は取引先ごとの決まり（PAYMENT_TERMS）
  * - 作成した行は「請求書」を「発行済」にし、「freee請求書番号」を入れる（二重に作らない）
  *
@@ -86,77 +86,90 @@ function round3_(n) {
   return Math.round(n * 1000) / 1000;
 }
 
+/** 交通費を「消費税10%込み」で請求する取引先（シートの交通費が税込の金額。名前の一部で判定） */
+var TRANSPORT_TAX_INCLUDED_CLIENTS = ['パワープロジェクト'];
+/** 交通費の消費税率（ふつうは0%。上の取引先だけ10%込み） */
+var TRANSPORT_TAX_RATE = 0;
+
+function transportTaxIncluded_(client) {
+  var key = clientKey_(client);
+  return TRANSPORT_TAX_INCLUDED_CLIENTS.some(function (c) { return key.indexOf(clientKey_(c)) >= 0; });
+}
+
+/** 同じ品名・単価の人をまとめて「数量＝人数」の明細にする */
+function groupLines_(items) {
+  var out = [];
+  items.forEach(function (it) {
+    var g = out.filter(function (x) { return x.description === it.description && x.unit_price === it.unit_price && x.tax_rate === it.tax_rate; })[0];
+    if (g) g.quantity++;
+    else out.push({ description: it.description, sales_date: it.sales_date, quantity: 1, unit: '名', unit_price: it.unit_price, tax_rate: it.tax_rate, sort: it.sort });
+  });
+  return out;
+}
+
 /**
- * 1行（1日・1時間帯）→ 請求書の明細。足りない情報があれば problem に理由を入れる（推測しない）。
+ * 「案件一覧」の1行（1日・1枠）→ 請求書の明細。金額は「出勤者リスト」の請求の列（請求単価〜請求合計）から。
+ * - 作業代：単価＝1人の請求額（請求額（手入力）があればその金額、なければ請求額（自動））、数量＝人数。同じ金額・時間の人は1行にまとめる（消費税10%）
+ * - 交通費（請求）：別の行。消費税0%（TRANSPORT_TAX_INCLUDED_CLIENTS は10%込み：単価は税抜にする）
+ * - 食費（請求）・手当（請求）：別の行。消費税10%
+ * 足りない情報があれば problem に理由を入れる（推測しない）。
  * @param {Array=} workers 「出勤者リスト」で確定した人（欠勤を除く。欠勤でも請求額（手入力）があれば入る）。
- *   undefined なら、シートの人数と予定の時間で計算する。請求額（手入力）がある人は、その金額を1人1行で請求する
+ *   undefined なら出勤者リストに誰もいない（請求しない）
  * @return {{lines: Array, problem: string, warnings: Array<string>}}
  */
-function invoiceRowLines_(row, workers) {
+function invoiceRowLines_(row, workers, client) {
   var d = parseYmd_(row.date);
-  var manual = (workers || []).filter(function (w) { return isNum_(w.billManual); });
-  var present = (workers || []).filter(function (w) { return !w.absent; }); // 交通費・食費はこの人数で請求する
-  workers = workers ? workers.filter(function (w) { return !isNum_(w.billManual); }) : workers;
-  var n = workers ? workers.length + manual.length : toNum_(row.headcount);
   var warnings = [];
+  if (!d) return { lines: [], problem: '日程が入っていません', warnings: warnings };
+  if (!workers) return { lines: [], problem: '', warnings: ['出勤者リストに確定の人がいないため、請求しません'] };
+  if (!workers.length) return { lines: [], problem: '', warnings: warnings }; // 全員欠勤
   var sheetN = toNum_(row.headcount);
-  if (workers && sheetN !== null && sheetN !== n) {
-    warnings.push('出勤者リストで確定の' + n + '名で計算しています（案件一覧の人数は' + sheetN + '名）');
+  if (sheetN !== null && sheetN !== workers.length) {
+    warnings.push('出勤者リストの' + workers.length + '名で請求します（案件一覧の募集人数は' + sheetN + '名）');
   }
-  var price = toNum_(row.unitPrice);
-  var missing = [];
-  if (!d) missing.push('日程');
-  if (n === null) missing.push('人数');
-  if (price === null) missing.push('単価');
-  if (row.unit !== '時給' && row.unit !== '日給') missing.push('単位（時給・日給）');
-  var wh = workers && row.unit === '時給' ? workerHours_(row, workers) : null;
-  var hours = row.unit === '時給' && !wh ? invoiceHours_(row) : null;
-  if (row.unit === '時給' && (wh ? wh.hours.indexOf(null) >= 0 : hours === null)) missing.push('開始時間・終了時間');
-  if (missing.length) return { lines: [], problem: missing.join('・') + 'が入っていません', warnings: warnings };
-  if (n <= 0) return { lines: [], problem: '', warnings: warnings }; // 0人の日は請求しない
-  if (wh && wh.planned.length) warnings.push('勤務開始・終了時間が未入力のため予定の時間で計算：' + wh.planned.join('、'));
+  var missing = workers.filter(function (w) { return w.billManual === null && toNum_(w.billAuto) === null; });
+  if (missing.length) {
+    return { lines: [], warnings: warnings, problem: '出勤者リストの「請求額（自動）」が空の人がいます：' +
+      missing.map(function (w) { return w.name || '（名前なし）'; }).join('、') + '（案件一覧の単価・単位・時間を確認してください）' };
+  }
 
   var day = invoiceDay_(row);
   var date = d.getFullYear() + '-' + pad2_(d.getMonth() + 1) + '-' + pad2_(d.getDate());
   var title = str_(row.title) + (row.role && row.role !== DEFAULT_ROLE ? '（' + row.role + '）' : '');
-  var lines = [];
-  // 請求額（手入力）の人：1人1行でその金額（欠勤のキャンセル料など）
-  manual.forEach(function (w) {
-    lines.push({ description: day + ' ' + title + '（1名' + (w.absent ? '・キャンセル' : '') + '）', sales_date: date, quantity: 1, unit: '式', unit_price: w.billManual });
+  var taxIn = transportTaxIncluded_(client || row.client);
+  var main = [], extras = [], planned = [];
+  workers.forEach(function (w) {
+    if (w.billManual !== null) {
+      main.push({ description: day + ' ' + title + (w.absent ? '（キャンセル）' : ''), sales_date: date, unit_price: w.billManual, tax_rate: INVOICE_TAX_RATE, sort: '2' });
+    } else if (row.unit === '時給') {
+      var b = billSpan_(w, row);
+      if (b.source === 'planned') planned.push(w.name || '（名前なし）');
+      var hours = toNum_(w.billHours) !== null ? toNum_(w.billHours) : b.hours;
+      var times = normalizeTime_(b.start) + '〜' + normalizeTime_(b.end);
+      main.push({ description: day + ' ' + title + ' ' + times + '（' + hours + '時間）', sales_date: date, unit_price: toNum_(w.billAuto), tax_rate: INVOICE_TAX_RATE, sort: '1' + times });
+    } else {
+      main.push({ description: day + ' ' + title, sales_date: date, unit_price: toNum_(w.billAuto), tax_rate: INVOICE_TAX_RATE, sort: '1' });
+    }
+    var transport = toNum_(w.billTransport);
+    if (transport) {
+      extras.push(taxIn
+        ? { description: day + ' 交通費（税込' + transport + '円）', sales_date: date, unit_price: Math.round(transport / (1 + INVOICE_TAX_RATE / 100)), tax_rate: INVOICE_TAX_RATE, sort: '3' }
+        : { description: day + ' 交通費', sales_date: date, unit_price: transport, tax_rate: TRANSPORT_TAX_RATE, sort: '3' });
+    }
+    var meal = toNum_(w.billMeal);
+    if (meal) extras.push({ description: day + ' 食費', sales_date: date, unit_price: meal, tax_rate: INVOICE_TAX_RATE, sort: '4' });
+    var allowance = toNum_(w.billAllowance);
+    if (allowance) extras.push({ description: day + ' 手当', sales_date: date, unit_price: allowance, tax_rate: INVOICE_TAX_RATE, sort: '5' });
   });
-  if (manual.length) warnings.push('請求額（手入力）の' + manual.length + '名は、その金額で請求します：' + manual.map(function (w) { return w.name || '（名前なし）'; }).join('、'));
-  if (workers && !workers.length) {
-    // 自動で計算する人がいない（全員が手入力）
-  } else if (wh) {
-    // 同じ時間で働いた人をまとめ、時間ごとに1行（開始時間の早い順）
-    var groups = [];
-    wh.hours.forEach(function (h, i) {
-      var g = groups.filter(function (x) { return x.times === wh.times[i] && x.hours === h; })[0];
-      if (g) g.n++;
-      else groups.push({ times: wh.times[i], hours: h, n: 1 });
-    });
-    groups.sort(function (a, b) { return a.times < b.times ? -1 : a.times > b.times ? 1 : a.hours - b.hours; });
-    groups.forEach(function (g) {
-      lines.push({
-        description: day + ' ' + title + ' ' + g.times + '（' + g.hours + '時間×' + g.n + '名）',
-        sales_date: date, quantity: round3_(g.hours * g.n), unit: '時間', unit_price: price
-      });
-    });
-  } else if (row.unit === '時給') {
-    lines.push({
-      description: day + ' ' + title + ' ' + normalizeTime_(row.start) + '〜' + normalizeTime_(row.end) + '（' + hours + '時間×' + n + '名）',
-      sales_date: date, quantity: round3_(hours * n), unit: '時間', unit_price: price
-    });
-  } else {
-    var nDay = workers ? workers.length : n;
-    lines.push({ description: day + ' ' + title, sales_date: date, quantity: nDay, unit: '名', unit_price: price });
-  }
-  // 交通費・食費は出勤した人数で（欠勤の人には付けない）
-  var nx = workers ? present.length : n;
-  var transport = toNum_(row.transport);
-  if (transport && nx) lines.push({ description: day + ' 交通費（' + nx + '名）', sales_date: date, quantity: nx, unit: '名', unit_price: transport });
-  var meal = toNum_(row.meal);
-  if (meal && nx) lines.push({ description: day + ' 食費（' + nx + '名）', sales_date: date, quantity: nx, unit: '名', unit_price: meal });
+  if (planned.length) warnings.push('勤務開始・終了時間が未入力のため予定の時間で請求：' + planned.join('、'));
+  var manualN = workers.filter(function (w) { return w.billManual !== null; });
+  if (manualN.length) warnings.push('請求額（手入力）の' + manualN.length + '名は、その金額で請求します：' + manualN.map(function (w) { return w.name || '（名前なし）'; }).join('、'));
+  var lines = groupLines_(main).concat(groupLines_(extras)).filter(function (l) { return l.unit_price; });
+  lines.sort(function (a, b) { return a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0; });
+  lines.forEach(function (l) {
+    if (l.quantity > 1) l.description += '×' + l.quantity + '名';
+    delete l.sort;
+  });
   return { lines: lines, problem: '', warnings: warnings };
 }
 
@@ -185,7 +198,7 @@ function buildInvoices_(rows, ym, workers, defaultMonths) {
       order.push(key);
     }
     var inv = byKey[key];
-    var res = invoiceRowLines_(r, workers && r.slotId ? workers[r.slotId] : undefined);
+    var res = invoiceRowLines_(r, workers && r.slotId ? workers[r.slotId] : undefined, client);
     var where = (r._row ? r._row + '行目 ' : '') + invoiceDay_(r) + ' ' + str_(r.title);
     if (res.problem) inv.problems.push(where + '：' + res.problem);
     if (!str_(r.client)) inv.problems.push(where + '：取引先名が入っていません');
@@ -197,7 +210,10 @@ function buildInvoices_(rows, ym, workers, defaultMonths) {
     var inv = byKey[key];
     inv.lines.sort(function (a, b) { return a.sales_date < b.sales_date ? -1 : a.sales_date > b.sales_date ? 1 : 0; });
     var subtotal = inv.lines.reduce(function (s, l) { return s + lineAmount_(l); }, 0);
-    var tax = Math.floor(subtotal * INVOICE_TAX_RATE / 100);
+    // 消費税は税率ごとに（交通費は0%）。端数は切り捨て（freee の設定と同じ）
+    var taxable = inv.lines.filter(function (l) { return l.tax_rate === INVOICE_TAX_RATE; }).reduce(function (s, l) { return s + lineAmount_(l); }, 0);
+    var tax = Math.floor(taxable * INVOICE_TAX_RATE / 100);
+    inv.taxFree = subtotal - taxable;
     inv.subtotal = subtotal;
     inv.tax = tax;
     inv.total = subtotal + tax;
@@ -225,7 +241,7 @@ function invoiceRequest_(inv, companyId, partnerId) {
     lines: inv.lines.map(function (l) {
       return {
         type: 'item', description: l.description, sales_date: l.sales_date,
-        quantity: l.quantity, unit: l.unit, unit_price: String(l.unit_price), tax_rate: INVOICE_TAX_RATE
+        quantity: l.quantity, unit: l.unit, unit_price: String(l.unit_price), tax_rate: l.tax_rate
       };
     })
   };
@@ -353,7 +369,8 @@ function invoiceSource_() {
     if (absent && manual === null) return;
     workers[a.slotId].push({
       name: a.name, billStart: a.billStart, billEnd: a.billEnd, actualStart: a.actualStart, actualEnd: a.actualEnd,
-      actualBreak: a.actualBreak, start: a.start, end: a.end, billManual: manual, absent: absent
+      actualBreak: a.actualBreak, start: a.start, end: a.end, billManual: manual, absent: absent,
+      billHours: a.billHours, billAuto: a.billAuto, billTransport: a.billTransport, billMeal: a.billMeal, billAllowance: a.billAllowance
     });
   });
   return { rows: rows, workers: workers };
@@ -452,8 +469,8 @@ function freeeInvoicePreview(ym) {
   return buildInvoices_(src.rows, ym, src.workers, getConfig_().paymentMonthsAfter).map(function (inv) {
     return {
       key: inv.key, client: inv.client, title: inv.title, subject: inv.subject, billingDate: inv.billingDate, paymentDate: inv.paymentDate,
-      lines: inv.lines.map(function (l) { return { description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unit_price, amount: lineAmount_(l) }; }),
-      subtotal: inv.subtotal, tax: inv.tax, total: inv.total, problems: inv.problems, warnings: inv.warnings, rowCount: inv.rows.length
+      lines: inv.lines.map(function (l) { return { description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unit_price, amount: lineAmount_(l), taxRate: l.tax_rate }; }),
+      subtotal: inv.subtotal, tax: inv.tax, taxFree: inv.taxFree, total: inv.total, problems: inv.problems, warnings: inv.warnings, rowCount: inv.rows.length
     };
   });
 }

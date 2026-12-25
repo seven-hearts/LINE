@@ -159,7 +159,7 @@ test('出勤者リストの1行：所得税（丙欄）と振込総額', () => {
     const r = plain(ctx.rowPayFields_(Object.assign({
       actualStart: '09:00', actualEnd: '18:00', actualBreak: 1, payUnit: '時給', payRate: 1500, workStatus: '出勤', allowance: '', fare: ''
     }, o)));
-    ['billRate', 'billHours', 'billAuto', 'billExtras', 'billTotal'].forEach((k) => { assert.strictEqual(r[k], ''); delete r[k]; }); // 「案件一覧」の行がなければ請求は空
+    ['billRate', 'billHours', 'billAuto', 'billTransport', 'billMeal', 'billTotal'].forEach((k) => { assert.strictEqual(r[k], ''); delete r[k]; }); // 「案件一覧」の行がなければ請求は空
     return r;
   };
   // 1500×8 = 12,000 → 丙欄 79円
@@ -305,21 +305,23 @@ test('出勤者リストの請求：自動（実際の時間）・手入力・�
   const slot = { unit: '時給', unitPrice: 1600, start: '09:00', end: '18:00', transport: 660, meal: 500, notes: '' };
   const b = (o, s) => plain(c.rowBillFields_(Object.assign({ status: '確定', workStatus: '出勤', start: '09:00', end: '18:00', actualStart: '', actualEnd: '', billManual: '' }, o), Object.assign({}, slot, s)));
   // 勤務時間が未入力 → 予定の時間（9時間。休憩を含む）
-  assert.deepStrictEqual(b({}), { billRate: 1600, billHours: 9, billAuto: 14400, billExtras: 1160, billTotal: 15560 });
+  assert.deepStrictEqual(b({}), { billRate: 1600, billHours: 9, billAuto: 14400, billTransport: 660, billMeal: 500, billTotal: 15560 });
   // 実際の時間（8:30〜18:30 = 10時間）
-  assert.deepStrictEqual(b({ actualStart: '8:30', actualEnd: '18:30' }), { billRate: 1600, billHours: 10, billAuto: 16000, billExtras: 1160, billTotal: 17160 });
+  assert.deepStrictEqual(b({ actualStart: '8:30', actualEnd: '18:30' }), { billRate: 1600, billHours: 10, billAuto: 16000, billTransport: 660, billMeal: 500, billTotal: 17160 });
   // 保証時間（5時間保証）
   assert.strictEqual(b({ actualStart: '9:00', actualEnd: '12:00' }, { notes: '5時間保証' }).billHours, 5);
   // 手入力があればその金額（＋交通費・食費）
-  assert.deepStrictEqual(b({ billManual: '12,000' }), { billRate: 1600, billHours: 9, billAuto: 14400, billExtras: 1160, billTotal: 13160 });
+  assert.deepStrictEqual(b({ billManual: '12,000' }), { billRate: 1600, billHours: 9, billAuto: 14400, billTransport: 660, billMeal: 500, billTotal: 13160 });
   // 日給
-  assert.deepStrictEqual(b({}, { unit: '日給', unitPrice: 15000, meal: '支給あり' }), { billRate: 15000, billHours: '', billAuto: 15000, billExtras: 660, billTotal: 15660 });
+  assert.deepStrictEqual(b({}, { unit: '日給', unitPrice: 15000, meal: '支給あり' }), { billRate: 15000, billHours: '', billAuto: 15000, billTransport: 660, billMeal: 0, billTotal: 15660 });
   // 欠勤は0円（手入力ならその金額：キャンセル料）
-  assert.deepStrictEqual(b({ workStatus: '無断欠勤' }), { billRate: 1600, billHours: '', billAuto: 0, billExtras: 0, billTotal: 0 });
+  assert.deepStrictEqual(b({ workStatus: '無断欠勤' }), { billRate: 1600, billHours: '', billAuto: 0, billTransport: 0, billMeal: 0, billTotal: 0 });
   assert.strictEqual(b({ workStatus: '連絡欠勤', billManual: 5000 }).billTotal, 5000);
+  // 手当（請求）は請求合計に足す
+  assert.strictEqual(b({ billAllowance: 1000 }).billTotal, 16560);
   // 取消・「案件一覧」にない → 空
-  assert.deepStrictEqual(b({ status: '取消' }), { billRate: '', billHours: '', billAuto: '', billExtras: '', billTotal: '' });
-  assert.deepStrictEqual(plain(c.rowBillFields_({ status: '確定' }, null)), { billRate: '', billHours: '', billAuto: '', billExtras: '', billTotal: '' });
+  assert.deepStrictEqual(b({ status: '取消' }), { billRate: '', billHours: '', billAuto: '', billTransport: '', billMeal: '', billTotal: '' });
+  assert.deepStrictEqual(plain(c.rowBillFields_({ status: '確定' }, null)), { billRate: '', billHours: '', billAuto: '', billTransport: '', billMeal: '', billTotal: '' });
 });
 
 test('出勤者リスト：確定した人を足し、確定でなくなったら取消、また確定なら戻す', () => {
@@ -353,24 +355,40 @@ test('出勤者リスト：確定した人を足し、確定でなくなった�
   assert.deepStrictEqual(plain(c.attendanceChanges_(apps, after, slots, 'x')), { add: [], update: [] });
 });
 
-test('freee の請求書：手入力の人は1人1行、欠勤のキャンセル料、交通費は出勤した人数で', () => {
+test('freee の請求書：数量＝人数・単価＝出勤者リストの請求額。手入力・キャンセル料・交通費（0%）・食費・手当（10%）', () => {
   const c = vm.createContext({});
   for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Jobs.gs', 'Freee.gs']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
   }
-  const row = { client: 'A社', title: '展示会', role: 'ST', date: '2026/10/08', start: '09:00', end: '18:00', unit: '時給', unitPrice: 1600, headcount: 3, transport: 660, meal: '', notes: '' };
-  const res = plain(c.invoiceRowLines_(row, [
-    { name: '山田', actualStart: '9:00', actualEnd: '18:00', billManual: null, absent: false },
-    { name: '佐藤', actualStart: '', actualEnd: '', billManual: 12000, absent: false },
-    { name: '鈴木', actualStart: '', actualEnd: '', billManual: 5000, absent: true }
-  ]));
-  assert.deepStrictEqual(res.lines.map((l) => [l.description, l.quantity, l.unit_price]), [
-    ['10/8(木) 展示会（1名）', 1, 12000],
-    ['10/8(木) 展示会（1名・キャンセル）', 1, 5000],
-    ['10/8(木) 展示会 09:00〜18:00（9時間×1名）', 9, 1600],
-    ['10/8(木) 交通費（2名）', 2, 660]
+  const row = { client: 'A社', title: '展示会', role: 'ST', date: '2026/10/08', start: '09:00', end: '18:00', unit: '時給', unitPrice: 1600, headcount: 4, notes: '' };
+  const w = (o) => Object.assign({ name: '', actualStart: '9:00', actualEnd: '18:00', billManual: null, absent: false, billHours: 9, billAuto: 14400, billTransport: 660, billMeal: 0, billAllowance: '' }, o);
+  const workers = [
+    w({ name: '山田' }), w({ name: '田中', billMeal: 500, billAllowance: 1000 }),
+    w({ name: '佐藤', billManual: 12000 }),
+    w({ name: '鈴木', billManual: 5000, absent: true, billTransport: 0 })
+  ];
+  const res = plain(c.invoiceRowLines_(row, workers));
+  assert.deepStrictEqual(res.lines.map((l) => [l.description, l.quantity, l.unit_price, l.tax_rate]), [
+    ['10/8(木) 展示会 09:00〜18:00（9時間）×2名', 2, 14400, 10],
+    ['10/8(木) 展示会', 1, 12000, 10],
+    ['10/8(木) 展示会（キャンセル）', 1, 5000, 10],
+    ['10/8(木) 交通費×3名', 3, 660, 0],
+    ['10/8(木) 食費', 1, 500, 10],
+    ['10/8(木) 手当', 1, 1000, 10]
   ]);
   assert.match(res.warnings.join('\n'), /請求額（手入力）の2名/);
+  // 消費税は10%の明細だけ（交通費0%）
+  const [inv] = plain(c.buildInvoices_([Object.assign({ salesMonth: '2026/10', slotId: 'S', invoice: '未', _row: 2 }, row)], '2026/10', { S: workers }));
+  assert.strictEqual(inv.subtotal, 28800 + 12000 + 5000 + 1980 + 500 + 1000);
+  assert.strictEqual(inv.taxFree, 1980);
+  assert.strictEqual(inv.tax, Math.floor((inv.subtotal - 1980) / 10));
+  assert.strictEqual(plain(c.invoiceRequest_(c.buildInvoices_([Object.assign({ salesMonth: '2026/10', slotId: 'S', invoice: '未', _row: 2 }, row)], '2026/10', { S: workers })[0], 1, 2)).lines[3].tax_rate, 0);
+  // パワープロジェクト：交通費は10%込み（税抜の単価・10%）
+  const pp = plain(c.invoiceRowLines_(Object.assign({}, row, { client: '株式会社パワープロジェクト' }), [w({ billTransport: 1100 })]));
+  assert.deepStrictEqual(pp.lines[1], { description: '10/8(木) 交通費（税込1100円）', sales_date: '2026-10-08', quantity: 1, unit: '名', unit_price: 1000, tax_rate: 10 });
+  // 請求額（自動）が空の人がいれば作らない／出勤者リストに誰もいなければ請求しない
+  assert.match(plain(c.invoiceRowLines_(row, [w({ name: '山田', billAuto: '' })])).problem, /請求額（自動）」が空の人がいます：山田/);
+  assert.deepStrictEqual(plain(c.invoiceRowLines_(row, undefined)).lines, []);
 });
 
 test('休憩時間の「0.04」は1:00（時刻の数値が小数2桁に丸められたもの）', () => {
