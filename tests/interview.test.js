@@ -754,3 +754,25 @@ test('1分ごとの処理：前の回がまだ動いていれば何もしない�
   assert.strictEqual(c.sendShiftRequest_({ userId: 'U2' }, '2027-01'), true);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(sent)), ['U1', 'U2', 'U2']);
 });
+
+test('面接確定：Google Meet の参加用URLを送る（URLができたら1回。URLが変われば送り直す）', () => {
+  const now = new Date(2026, 11, 25, 12, 0);
+  const r = (o) => rec(Object.assign({ status: S.INTERVIEW_FIXED, interviewAt: '2026/12/26 15:00', statusChangedAt: '2026/12/25 11:58:00', meetUrl: 'https://meet.google.com/abc', meetNotifiedUrl: '' }, o));
+  assert.strictEqual(ctx.meetLinkDue_(r({}), 'meet', now), true);
+  assert.strictEqual(ctx.meetLinkDue_(r({ meetUrl: '' }), 'meet', now), false);                                     // まだURLがない
+  assert.strictEqual(ctx.meetLinkDue_(r({ meetNotifiedUrl: 'https://meet.google.com/abc' }), 'meet', now), false); // 送信済み
+  assert.strictEqual(ctx.meetLinkDue_(r({ meetNotifiedUrl: 'https://meet.google.com/old' }), 'meet', now), true);  // URLが変わった
+  assert.strictEqual(ctx.meetLinkDue_(r({}), 'line', now), false);
+  assert.strictEqual(ctx.meetLinkDue_(r({ status: S.RESCHEDULE }), 'meet', now), false);
+  assert.strictEqual(ctx.meetLinkDue_(r({ statusChangedAt: '2026/12/20 10:00:00' }), 'meet', now), false);       // 反映前に確定していた人
+  assert.strictEqual(ctx.meetLinkDue_(r({ interviewAt: '2026/12/25 10:00' }), 'meet', now), false);              // 面接が終わった
+  const msgs = JSON.parse(JSON.stringify(ctx.meetLinkMessages_(r({}))));
+  assert.match(msgs[0].text, /https:\/\/meet\.google\.com\/abc/);
+  assert.match(msgs[0].text, /12月26日（土） 15:00〜15:30/);
+  assert.strictEqual(msgs[1].template.actions[0].uri, 'https://meet.google.com/abc');
+  assert.ok(msgs[1].template.text.length <= 160);
+  // 確定の連絡の文面
+  assert.match(ctx.fixedText_(r({ meetUrl: '' }), '2026/12/26(土) 15:00', 'meet'), /数分以内/);
+  assert.match(ctx.fixedText_(r({ meetNotifiedUrl: 'https://meet.google.com/abc' }), '2026/12/26(土) 15:00', 'meet'), /参加用URL：https:\/\/meet\.google\.com\/abc/);
+  assert.doesNotMatch(ctx.fixedText_(r({}), '2026/12/26(土) 15:00', 'line'), /Meet/);
+});

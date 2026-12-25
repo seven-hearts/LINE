@@ -133,8 +133,16 @@ function fixedText_(rec, at, method) {
   return fullName_(rec) + ' 様\n\n面接の日時が決まりました。\n\n' +
     '📅 ' + at + '\n' +
     methodLine_(method) + '\n\n' +
+    meetFixedLine_(rec, method) +
     '当日の朝' + REMINDER_HOUR + '時にリマインドをお送りします。\n' +
     'ご都合が悪くなった場合は、このトークでお知らせください。';
+}
+
+/** 面接確定の連絡の Google Meet の一文（前に送ったURLがそのまま使えるならそのURL、なければあとで送ると伝える） */
+function meetFixedLine_(rec, method) {
+  if (!isMeet_(method)) return '';
+  if (rec.meetUrl && String(rec.meetUrl) === String(rec.meetNotifiedUrl || '')) return '🔗 参加用URL：' + rec.meetUrl + '\n\n';
+  return 'Google Meet の参加用URLは、このあと数分以内にこのトークでお送りします。\n';
 }
 
 /** 「12月23日（水）」 */
@@ -358,6 +366,26 @@ function scheduledActions_(rec, now, method) {
     }
   }
   return actions;
+}
+
+/** Google Meet の参加用URLを、面接確定の連絡として応募者に送るか（URLができて、まだそのURLを送っていない・面接が終わっていない） */
+var MEET_LINK_SINCE = '2026/12/25 00:00:00'; // これより前に面接確定になった人には送らない（反映した時点で確定済みの人に急に届かないように）
+function meetLinkDue_(rec, method, now) {
+  if (!isMeet_(method) || rec.status !== STATUS.INTERVIEW_FIXED || !rec.meetUrl) return false;
+  if (String(rec.meetUrl) === String(rec.meetNotifiedUrl || '')) return false;
+  if (String(rec.statusChangedAt || '') < MEET_LINK_SINCE) return false;
+  var at = parseDateTime_(rec.interviewAt, now);
+  return !!at && now < new Date(at.getTime() + CALL_WINDOW_MINUTES * 60000);
+}
+
+function meetLinkMessages_(rec) {
+  var at = parseDateTime_(rec.interviewAt, new Date());
+  var when = at ? jpDateLabel_(at) + ' ' + timeRangeLabel_(at, interviewMinutesSafe_()) : String(rec.interviewAt);
+  return [
+    textMessage_(fullName_(rec) + ' 様\n\n面接の参加用URL（Google Meet）をお送りします。\n\n📅 ' + when + '\n🔗 ' + rec.meetUrl + '\n\n' +
+      '当日はお時間になりましたら、このURLか下のボタンから参加してください。面接の' + CALL_LEAD_MINUTES + '分前にも、もう一度お送りします。'),
+    buttonMessage_('面接の参加用URLです（当日お使いください）', 'Google Meet を開く', rec.meetUrl)
+  ];
 }
 
 /** Google Meet の会議を付けるべきか（面接確定でカレンダーの予定があり、まだ Meet のURLがない） */
@@ -815,6 +843,19 @@ function runSchedulerOnce_() {
         console.error('meet failed', rec.userId, err && err.stack || err);
         logError_('Google Meet の作成（' + MEET_RETRY_MINUTES + '分後にやり直します）', rec.userId, err);
         cache.put('meet:' + rec.userId, '1', MEET_RETRY_MINUTES * 60);
+      }
+    }
+    // 面接が決まった人に Google Meet の参加用URLを送る（列がない＝setup 前は、毎分送らないよう送らない）
+    if (header[labelOf_(REG_SHEET, 'meetNotifiedUrl')] !== undefined && meetLinkDue_(rec, method, now)) {
+      try {
+        if (pushMessage_(rec.userId, meetLinkMessages_(rec))) {
+          writeRecord_(REG_SHEET, rec.userId, { meetNotifiedUrl: rec.meetUrl });
+        } else {
+          writeRecord_(REG_SHEET, rec.userId, { meetNotifiedUrl: rec.meetUrl, adminMemo: appendMemo_(rec.adminMemo, 'Google Meet のURLを送れませんでした：' + lastLineError_) });
+        }
+      } catch (err) {
+        console.error('meet link failed', rec.userId, err && err.stack || err);
+        logError_('Google Meet のURLの送信', rec.userId, err);
       }
     }
     // 「書類通過」のまま候補が送られていない人（ステータスを変えたときの処理が動かなかったなど）に送り直す

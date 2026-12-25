@@ -100,6 +100,7 @@ COLUMNS[REG_SHEET] = [
   ['calendarEventId', 'カレンダー予定ID'],
   ['calendarAt', 'カレンダーに登録した面接日時'],
   ['meetUrl', 'Google Meet URL'],
+  ['meetNotifiedUrl', 'Google Meet URL（応募者に送信済み）'], // 面接確定のあと、参加用URLを応募者に送ったもの（URLが変われば送り直す）
   ['note', '自己PR・備考'],
   ['referralSource', '当社を知ったきっかけ'],
   ['privacyConsentAt', '個人情報同意日時'],
