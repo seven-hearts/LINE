@@ -13,8 +13,14 @@ var APPLY_STATUS = {
   APPLIED: '応募',     // スタッフが応募ボタンを押した
   CONFIRMED: '確定',   // 担当者が設定 → 確定の連絡を自動送信
   DECLINED: '見送り',  // 担当者が設定 → お断りの連絡を自動送信
-  CANCELLED: '辞退'   // 担当者が設定 → 辞退を承った連絡を自動送信
+  CANCELLED: '辞退',   // 担当者が設定 → 辞退を承った連絡を自動送信
+  COMPANY_CANCELLED: 'キャンセル' // 確定のあと、当社からキャンセル（メニュー「確定した人にキャンセルの連絡を送る」で文言を入れて送る）
 };
+
+/** 応募人数に数えない・もう一度応募や追加ができる状態（本人の辞退・当社からのキャンセル） */
+function isWithdrawnApply_(status) {
+  return status === APPLY_STATUS.CANCELLED || status === APPLY_STATUS.COMPANY_CANCELLED;
+}
 
 /** 「出勤者リスト」で、実働時間・給与額・請求額の計算に使う列（ここを編集すると計算し直す） */
 var PAY_INPUT_LABELS = ['勤務ステータス', '勤務開始時間', '勤務終了時間', '休憩時間', '給与形態', '単価', '手当', '交通費（往復）',
@@ -832,6 +838,16 @@ function applyCancelledText_(app) {
     'ご連絡ありがとうございました。またのご応募をお待ちしています。';
 }
 
+/** 当社からのキャンセルの連絡の初期の文言（画面で毎回書き換えられる） */
+var COMPANY_CANCEL_DEFAULT_TEXT = '大変申し訳ございませんが、当社の都合により、こちらのお仕事はキャンセルとさせていただくことになりました。\n' +
+  'ご予定を空けていただいていたところ、ご迷惑をおかけして申し訳ございません。\n\nまたのご応募をお待ちしております。';
+
+/** 当社からのキャンセルの連絡：どのお仕事かの部分（決まった形）＋ 画面で入れた文言 */
+function companyCancelText_(name, slots, body) {
+  var when = slots.map(function (s) { return '📅 ' + jpDate_(s) + ' ' + appTimeText_(s); }).join('\n');
+  return name + ' さん\n\n下記のお仕事について、キャンセルのご連絡です。\n\n■ ' + str_(slots[0].title) + '\n' + when + '\n\n' + str_(body).trim();
+}
+
 function applyDeclinedText_(app) {
   return app.name + ' さん\n\n「' + app.title + '」（' + app.date + ' ' + appTimeText_(app) + '）にご応募いただき、ありがとうございました。\n\n' +
     '今回は定員に達したため、ご案内できませんでした。またのご応募をお待ちしています。';
@@ -1253,7 +1269,7 @@ function jobIdMigration_(jobs, apps) {
 function slotCounts_(apps) {
   var counts = {};
   apps.forEach(function (a) {
-    if (!a.slotId || a.status === APPLY_STATUS.CANCELLED) return;
+    if (!a.slotId || isWithdrawnApply_(a.status)) return;
     var c = counts[a.slotId] || (counts[a.slotId] = { applied: 0, confirmed: 0 });
     c.applied++;
     if (a.status === APPLY_STATUS.CONFIRMED) c.confirmed++;
@@ -1335,7 +1351,7 @@ function manualApplyError_(apps, slot, staff, req, isPartner) {
     return staff ? a.userId === staff.userId : !a.userId && clientKey_(a.name) === clientKey_(name);
   };
   // 取引先は同じ日程に何人でも出せるので、2回目の追加も止めない
-  var dup = !isPartner && apps.filter(function (a) { return a.slotId === slot.slotId && same(a) && a.status !== APPLY_STATUS.CANCELLED; })[0];
+  var dup = !isPartner && apps.filter(function (a) { return a.slotId === slot.slotId && same(a) && !isWithdrawnApply_(a.status); })[0];
   if (dup) return name + ' さんは、この日程（' + str_(dup.date) + ' ' + appTimeText_(dup) + '）にすでに「' + dup.status + '」で入っています';
   if (req.status === APPLY_STATUS.CONFIRMED && !isPartner) {
     var day = function (a) { var d = parseYmd_(a.date); return d ? ymd_(d) : str_(a.date); };

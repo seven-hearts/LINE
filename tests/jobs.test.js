@@ -798,7 +798,7 @@ test('以前の「案件応募」：G列「時間」を「開始時間」「終�
   assert.deepStrictEqual(att.slice(29, 39), ['請求単価', '請求開始時間', '請求終了時間', '請求時間', '請求額（自動）', '請求額（手入力）', '交通費（請求）', '食費（請求）', '手当（請求）', '請求合計']);
   assert.deepStrictEqual(att.slice(-3), ['出勤者リストに追加した日時', '枠ID', '案件ID']);
   // 選択肢：状態は4つ、勤務ステータスは8つ
-  assert.deepStrictEqual(Object.values(plain(c.APPLY_STATUS)), ['応募', '確定', '見送り', '辞退']);
+  assert.deepStrictEqual(Object.values(plain(c.APPLY_STATUS)), ['応募', '確定', '見送り', '辞退', 'キャンセル']);
   assert.deepStrictEqual(Object.values(plain(c.WORK_STATUS)),
     ['詳細送付済', '出発時間確認済', '出発確認済', '出発確認中', '出勤', '遅刻', '連絡欠勤', '無断欠勤']);
 });
@@ -1589,4 +1589,19 @@ test('確定人数が募集人数に達したら「募集終了」にする（�
   assert.deepStrictEqual(plain(ctx.slotCountChanges_([job({ headcount: '' })], apps)), [{ row: 2, fields: { confirmed: 2 } }]);  // 募集人数なし
   // 手で「募集中」に戻したあと、確定人数が変わらなければそのまま
   assert.deepStrictEqual(plain(ctx.slotCountChanges_([job({ confirmed: 2 })], apps)), []);
+});
+
+test('当社からのキャンセル：連絡の文面・応募人数に数えない・もう一度追加できる', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Jobs.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const text = c.companyCancelText_('山田', [{ title: '展示会運営', date: '2027/01/10', start: '09:00', end: '18:00' }, { title: '展示会運営', date: '2027/01/11', start: '09:00', end: '17:00' }], '  会場の都合により中止となりました。\n申し訳ございません。 ');
+  assert.strictEqual(text, '山田 さん\n\n下記のお仕事について、キャンセルのご連絡です。\n\n■ 展示会運営\n📅 1月10日(日) 9:00〜18:00\n📅 1月11日(月) 9:00〜17:00\n\n会場の都合により中止となりました。\n申し訳ございません。');
+  assert.strictEqual(c.APPLY_STATUS.COMPANY_CANCELLED, 'キャンセル');
+  assert.strictEqual(c.isWithdrawnApply_('キャンセル'), true);
+  assert.strictEqual(c.isWithdrawnApply_('辞退'), true);
+  assert.strictEqual(c.isWithdrawnApply_('確定'), false);
+  const counts = JSON.parse(JSON.stringify(c.slotCounts_([{ slotId: 'S', status: '確定' }, { slotId: 'S', status: 'キャンセル' }, { slotId: 'S', status: '応募' }])));
+  assert.deepStrictEqual(counts, { S: { applied: 2, confirmed: 1 } });
 });

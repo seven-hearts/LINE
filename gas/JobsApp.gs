@@ -765,7 +765,7 @@ function onJobPostback_(ev, userId, params) {
     var slot = findSlot_(params.s);
     var apps = readAll_(APPLY_SHEET);
     var already = apps.some(function (x) {
-      return x.rec.slotId === params.s && x.rec.userId === userId && x.rec.status !== APPLY_STATUS.CANCELLED;
+      return x.rec.slotId === params.s && x.rec.userId === userId && !isWithdrawnApply_(x.rec.status);
     });
     var reason = applyRejectReason_(slot && slot.rec, staff, already, new Date());
     if (reason) return reason;
@@ -773,7 +773,7 @@ function onJobPostback_(ev, userId, params) {
     var s = slot.rec;
     var rec = applyRecord_(s, staff, userId, now_());
     appendRecords_(APPLY_SHEET, [rec]);
-    var count = apps.filter(function (x) { return x.rec.slotId === s.slotId && x.rec.status !== APPLY_STATUS.CANCELLED; }).length + 1;
+    var count = apps.filter(function (x) { return x.rec.slotId === s.slotId && !isWithdrawnApply_(x.rec.status); }).length + 1;
     updateCells_(JOB_SHEET, slot.row, { applied: count });
     // 「募集終了」の枠：すぐに見送りの連絡（担当者へのメールは送らない）
     return rec.status === APPLY_STATUS.DECLINED ? applyDeclinedText_(rec) : applyAcceptedText_(s);
@@ -1402,6 +1402,70 @@ function detailSend(req) {
       logError_('詳細連絡：' + s.name, s.userId, new Error(lastLineError_ || 'LINE への送信に失敗しました'));
     }
   });
+  return { sent: sent, failed: failed };
+}
+
+// ---- 当社からのキャンセル（CancelSend.html から呼ぶ） ----
+
+function showCancelSend() {
+  jobSheets_();
+  var html = HtmlService.createHtmlOutputFromFile('CancelSend').setWidth(860).setHeight(700);
+  SpreadsheetApp.getUi().showModalDialog(html, '確定した人にキャンセルの連絡を送る');
+}
+
+/** 画面を開いたとき：確定した人がいる案件・日程（行を選んでから開くと、その案件を選んでおく）と、文言の初期値 */
+function cancelSendInit() {
+  var d = detailSendInit();
+  return {
+    defaultText: COMPANY_CANCEL_DEFAULT_TEXT,
+    cases: d.cases.map(function (c) {
+      return { caseId: c.caseId, title: c.title, selected: c.selected, staff: c.staff.map(function (s) { return { userId: s.userId, name: s.name, dates: s.dates }; }) };
+    })
+  };
+}
+
+function cancelPreview(req) {
+  var c = findConfirmedCase_(req.caseId);
+  var s = c.staffList.filter(function (x) { return x.userId === req.userId; })[0] || c.staffList[0];
+  return { name: s.name, text: companyCancelText_(s.name, s.slots, req.text) };
+}
+
+/**
+ * 選んだ人にキャンセルの連絡を送り、送れた人の「案件応募」を「キャンセル」にする
+ * （「出勤者リスト」は自動で「取消」になり、「案件一覧」の確定人数も数え直す）
+ */
+function cancelSend(req) {
+  if (!str_(req.text)) throw new UserError('キャンセルの文言を入れてください');
+  var c = findConfirmedCase_(req.caseId);
+  var ids = req.userIds || [];
+  var targets = c.staffList.filter(function (s) { return ids.indexOf(s.userId) >= 0; });
+  if (!targets.length) throw new UserError('キャンセルする人を選んでください');
+  var apps = readAll_(APPLY_SHEET);
+  var sent = [], failed = [];
+  targets.forEach(function (s) {
+    var slotIds = s.apps.map(function (a) { return a.slotId; });
+    if (pushMessage_(s.userId, [textMessage_(companyCancelText_(s.name, s.slots, req.text))])) {
+      sent.push(s.name);
+      apps.forEach(function (x) {
+        if (x.rec.userId !== s.userId || slotIds.indexOf(x.rec.slotId) < 0 || x.rec.status !== APPLY_STATUS.CONFIRMED) return;
+        updateCells_(APPLY_SHEET, x.row, {
+          status: APPLY_STATUS.COMPANY_CANCELLED, cancelNotifiedAt: now_(),
+          adminMemo: appendMemo_(x.rec.adminMemo, '当社からキャンセル（LINEで連絡済み）')
+        });
+      });
+    } else {
+      failed.push(s.name + ' さん：' + (lastLineError_ || '理由はシート「エラーログ」を確認してください'));
+      logError_('キャンセルの連絡：' + s.name, s.userId, new Error(lastLineError_ || 'LINE への送信に失敗しました'));
+    }
+  });
+  if (sent.length) {
+    try {
+      syncAttendance_(); // 「出勤者リスト」を「取消」に
+    } catch (err) {
+      logError_('出勤者リストの更新', '', err);
+    }
+    recountSlots_();
+  }
   return { sent: sent, failed: failed };
 }
 
