@@ -19,7 +19,7 @@ const kobe = {
   dress: '上：白カッターシャツ／下：黒パンツ、華美でないスニーカー', belongings: '筆記用具、メモ、腕時計',
   meeting_time: '', meeting_place: '', contact: '',
   pay_basis: '拘束時間', unit_price: 1600, min_hours: null,
-  transport_fee: 660, transport_note: '阪神大阪梅田〜阪神元町 往復', meal_fee: null, meal_note: '支給あり予定',
+  transport_fee: 660, transport_note: '阪神大阪梅田〜阪神元町 往復', transport_from: '大阪梅田駅', transport_to: ' 元町 ', meal_fee: null, meal_note: '支給あり予定',
   notes: '時間が前後する可能性あり',
   shifts: [{ date: '2026-10-08', holiday: false, start: '8:30', end: '15:30', break_minutes: null, headcount: 3, note: '' }]
 };
@@ -52,6 +52,8 @@ test('1日1行にして、曜日・時間・金額・計上月を計算する', 
   assert.strictEqual(r.unitPrice, 1600);
   assert.strictEqual(r.sales, 1600 * 7 * 3);          // 拘束7時間 × 3名
   assert.strictEqual(r.transport, 660);
+  assert.strictEqual(r.transportFrom, '大阪梅田'); // 「駅」は取る
+  assert.strictEqual(r.transportTo, '元町');
   assert.strictEqual(r.meal, '支給あり予定');
   assert.strictEqual(r.total, 1600 * 7 * 3 + 660 * 3);
   assert.strictEqual(r.workHours, '');                 // 休憩がわからないので空欄

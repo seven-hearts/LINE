@@ -210,3 +210,13 @@ test('請求ステータス：freee の送付・入金の状況から', () => {
   assert.strictEqual(ctx.billStatusRank_('送付済み'), 2);
   assert.strictEqual(ctx.billStatusRank_(''), -1);
 });
+
+test('請求書の交通費の品名：交通費(始点～終点)往復。空欄なら交通費', () => {
+  assert.strictEqual(ctx.transportLabel_({ transportFrom: '梅田', transportTo: '尼崎センタープール前' }), '交通費(梅田～尼崎センタープール前)往復');
+  assert.strictEqual(ctx.transportLabel_({ transportFrom: '', transportTo: '' }), '交通費');
+  assert.strictEqual(ctx.transportLabel_({}), '交通費');
+  const lines = plain(ctx.invoiceRowLines_(row({ transportFrom: '梅田', transportTo: '尼崎センタープール前' }), [wk(), wk()])).lines;
+  assert.strictEqual(lines[1].description, '10/8(木) 交通費(梅田～尼崎センタープール前)往復×2名');
+  const pp = plain(ctx.invoiceRowLines_(row({ client: '株式会社パワープロジェクト', transportFrom: '梅田', transportTo: '尼崎センタープール前' }), [wk({ billTransport: 1100 })])).lines;
+  assert.strictEqual(pp[1].description, '10/8(木) 交通費(梅田～尼崎センタープール前)往復（税込1100円）');
+});

@@ -96,6 +96,13 @@ function transportTaxIncluded_(client) {
   return TRANSPORT_TAX_INCLUDED_CLIENTS.some(function (c) { return key.indexOf(clientKey_(c)) >= 0; });
 }
 
+/** 請求書の交通費の品名：「交通費(梅田～尼崎センタープール前)往復」。始点・終点が空欄なら「交通費」 */
+function transportLabel_(row) {
+  var from = stationName_(row.transportFrom), to = stationName_(row.transportTo);
+  if (!from && !to) return '交通費';
+  return '交通費(' + from + '～' + to + ')往復';
+}
+
 /** 同じ品名・単価の人をまとめて「数量＝人数」の明細にする */
 function groupLines_(items) {
   var out = [];
@@ -137,6 +144,7 @@ function invoiceRowLines_(row, workers, client) {
   var date = d.getFullYear() + '-' + pad2_(d.getMonth() + 1) + '-' + pad2_(d.getDate());
   var title = str_(row.title) + (row.role && row.role !== DEFAULT_ROLE ? '（' + row.role + '）' : '');
   var taxIn = transportTaxIncluded_(client || row.client);
+  var transportLabel = transportLabel_(row);
   var main = [], extras = [], planned = [];
   workers.forEach(function (w) {
     if (w.billManual !== null) {
@@ -153,8 +161,8 @@ function invoiceRowLines_(row, workers, client) {
     var transport = toNum_(w.billTransport);
     if (transport) {
       extras.push(taxIn
-        ? { description: day + ' 交通費（税込' + transport + '円）', sales_date: date, unit_price: Math.round(transport / (1 + INVOICE_TAX_RATE / 100)), tax_rate: INVOICE_TAX_RATE, sort: '3' }
-        : { description: day + ' 交通費', sales_date: date, unit_price: transport, tax_rate: TRANSPORT_TAX_RATE, sort: '3' });
+        ? { description: day + ' ' + transportLabel + '（税込' + transport + '円）', sales_date: date, unit_price: Math.round(transport / (1 + INVOICE_TAX_RATE / 100)), tax_rate: INVOICE_TAX_RATE, sort: '3' }
+        : { description: day + ' ' + transportLabel, sales_date: date, unit_price: transport, tax_rate: TRANSPORT_TAX_RATE, sort: '3' });
     }
     var meal = toNum_(w.billMeal);
     if (meal) extras.push({ description: day + ' 食費', sales_date: date, unit_price: meal, tax_rate: INVOICE_TAX_RATE, sort: '4' });

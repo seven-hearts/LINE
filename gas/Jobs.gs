@@ -133,6 +133,7 @@ var JOB_FIELD_RULES_ =
     '- pay_basis：「拘束時間×¥1,600」なら「拘束時間」と unit_price 1600。日当なら「日給」\n' +
     '- min_hours：「5h保証」など最低保証時間があれば時間数\n' +
     '- transport_fee：1人あたりの交通費（往復の金額）。transport_note に区間など\n' +
+    '- transport_from / transport_to：交通費の区間の始点・終点の駅名や停留所名だけ（例：「梅田」「尼崎センタープール前」。「駅」「往復」は付けない）。書かれていなければ空文字\n' +
     '- meal_fee：食費の金額。金額がなく「支給あり」「なし」などなら meal_note に入れる\n' +
     '- gender：性別の指定（「男女不問」「男女可能」は 男女可）。conditions には性別・年齢などの条件をそのまま\n' +
     '- meeting_note：集合についての注意事項（例：「集合場所がわからなければ担当者に電話」「時間厳守」）。なければ空文字\n' +
@@ -170,6 +171,8 @@ var JOB_DETAIL_SCHEMA = objectSchema_({
   min_hours: NULLABLE_NUM_,
   transport_fee: NULLABLE_INT_,
   transport_note: { type: 'string' },
+  transport_from: { type: 'string', description: '交通費の区間の始点の駅名・停留所名。なければ空文字' },
+  transport_to: { type: 'string', description: '交通費の区間の終点の駅名・停留所名。なければ空文字' },
   meal_fee: NULLABLE_INT_,
   meal_note: { type: 'string' },
   notes: { type: 'string' },
@@ -188,6 +191,11 @@ var JOB_DETAIL_SCHEMA = objectSchema_({
 });
 
 var JOB_ALL_SCHEMA = objectSchema_({ cases: { type: 'array', items: JOB_DETAIL_SCHEMA } });
+
+/** 駅名・停留所名（前後の空白と、最後の「駅」を取る） */
+function stationName_(v) {
+  return str_(v).trim().replace(/駅$/, '');
+}
 
 // ---- 日付と時間 ----
 
@@ -353,6 +361,8 @@ function normalizeCase_(c) {
     minHours: isNum_(c.min_hours) ? c.min_hours : null,
     transport: isNum_(c.transport_fee) ? c.transport_fee : null,
     transportNote: str_(c.transport_note),
+    transportFrom: stationName_(c.transport_from),
+    transportTo: stationName_(c.transport_to),
     mealFee: isNum_(c.meal_fee) ? c.meal_fee : null,
     mealNote: str_(c.meal_note),
     notes: str_(c.notes),
@@ -565,6 +575,8 @@ function jobRows_(cases, opts) {
         unit: unitOf_(c.payBasis),
         unitPrice: toNum_(c.unitPrice),
         transport: toNum_(c.transport),
+        transportFrom: stationName_(c.transportFrom),
+        transportTo: stationName_(c.transportTo),
         meal: toNum_(c.mealFee) !== null ? toNum_(c.mealFee) : str_(c.mealNote),
         invoice: INVOICE_OPTIONS[0],
         salesMonth: d ? d.getFullYear() + '/' + pad2_(d.getMonth() + 1) : '',
