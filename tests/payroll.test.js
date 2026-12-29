@@ -350,7 +350,7 @@ test('出勤者リスト：確定した人を足し、確定でなくなった�
   assert.strictEqual(ch.add.length, 1);
   assert.deepStrictEqual(ch.add[0], {
     name: '山田', phone: '090', status: '確定', client: 'A社', title: '展示会', place: '会場', date: '2026/12/23', start: '09:00', end: '18:00',
-    payUnit: '時給', payRate: 1200, userId: 'U1', confirmedAt: '2026/12/21 10:00:00', slotId: 'S1', caseId: 'C1'
+    payUnit: '時給', payRate: 1200, billStatus: '未作成', userId: 'U1', confirmedAt: '2026/12/21 10:00:00', slotId: 'S1', caseId: 'C1'
   });
   // もう一度合わせても何も変わらない
   const after = attends.map((t) => Object.assign({}, t, ch.update.filter((u) => u.row === t._row).map((u) => u.fields)[0] || {}))

@@ -55,6 +55,9 @@ function setupJobSheets_(ss) {
   var tcol = function (label) { return attend.getRange(2, th[label] + 1, attend.getMaxRows() - 1, 1); };
   tcol('勤務ステータス').setDataValidation(
     SpreadsheetApp.newDataValidation().requireValueInList(workValues, true).setAllowInvalid(false).build());
+  tcol('請求ステータス').setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInList(BILL_STATUS, true).setAllowInvalid(false).build());
+  fillBillStatus_();
   ['交通費（往復）', '単価', '基本給', '時間外割増', '深夜割増', '給与額', '手当', '所得税（丙欄）', '振込総額',
     '請求単価', '請求額（自動）', '請求額（手入力）', '交通費（請求）', '食費（請求）', '手当（請求）', '請求合計'].forEach(function (l) { tcol(l).setNumberFormat('¥#,##0'); });
   ['実働時間', '時間外（時間）', '深夜（時間）', '請求時間'].forEach(function (l) { tcol(l).setNumberFormat('0.##'); });
@@ -115,6 +118,16 @@ function migrateAttendBillColumns_(sh) {
   if (header['交通費・食費（請求）'] !== undefined && header['交通費（請求）'] === undefined) {
     sh.getRange(1, header['交通費・食費（請求）'] + 1).setValue('交通費（請求）');
   }
+}
+
+/** setup から：「出勤者リスト」で請求ステータスが空欄の行に入れる（freee に作成済みの枠は「作成済み」、ほかは「未作成」。取消の行は空のまま） */
+function fillBillStatus_() {
+  var made = {};
+  readAll_(JOB_SHEET).forEach(function (x) { if (x.rec.slotId && str_(x.rec.freeeInvoice)) made[x.rec.slotId] = x.rec.invoice === INVOICE_OPTIONS[2] ? 3 : 1; });
+  readAll_(ATTEND_SHEET).forEach(function (x) {
+    if (str_(x.rec.billStatus) || x.rec.status !== APPLY_STATUS.CONFIRMED) return;
+    updateCells_(ATTEND_SHEET, x.row, { billStatus: BILL_STATUS[made[x.rec.slotId] || 0] });
+  });
 }
 
 /** 「案件一覧」の応募人数・確定人数を「案件応募」から数え直す（変わった行だけ書く） */
@@ -1647,6 +1660,11 @@ function runJobScheduler_(now) {
   } catch (err) {
     console.error('pay sync failed', err && err.stack || err);
     logError_('出勤者リスト：給与・請求の計算（1分ごと）', '', err);
+  }
+  try {
+    syncFreeeBillStatus_(); // 1時間に1回
+  } catch (err) {
+    console.error('freee status sync failed', err && err.stack || err);
   }
   try {
     syncWorkCalendar_(now);

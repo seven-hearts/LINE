@@ -247,6 +247,108 @@ function invoiceRequest_(inv, companyId, partnerId) {
   };
 }
 
+/** 請求書に入れた「案件一覧」の行の枠で、請求した人（invoiceSource_ の workers） */
+function invoiceAttendRows_(inv, src) {
+  var out = [];
+  src.rows.forEach(function (r) {
+    if (inv.rows.indexOf(r._row) < 0 || !r.slotId) return;
+    (src.workers[r.slotId] || []).forEach(function (w) { out.push(w); });
+  });
+  return out;
+}
+
+function billStatusRank_(s) {
+  return BILL_STATUS.indexOf(str_(s));
+}
+
+/**
+ * freee の請求書の状況 → 請求ステータス。取り消した請求書は ''（変えない）。
+ * 入金：freee会計の取引が「決済済み」（入金の消込済み）か、請求書の決済ステータスが settled
+ */
+function freeeBillStatus_(invoice, dealStatus) {
+  if (!invoice || invoice.cancel_status === 'canceled') return '';
+  if (dealStatus === 'settled' || invoice.payment_status === 'settled') return BILL_STATUS[3];
+  if (invoice.sending_status === 'sent') return BILL_STATUS[2];
+  return BILL_STATUS[1];
+}
+
+/**
+ * freee の送付・入金の状況を読み、「出勤者リスト」の請求ステータスと「案件一覧」の請求書（入金済）を進める（戻さない）。
+ * 1時間ごと（runJobScheduler_ から）とメニューから。進めた「出勤者リスト」の行数を返す
+ */
+var FREEE_STATUS_SYNC_KEY = 'freee:statusSync';
+function syncFreeeBillStatus_(force) {
+  var p = freeeProps_();
+  if (!p.getProperty('FREEE_TOKEN') || !p.getProperty('FREEE_COMPANY_ID')) return 0;
+  var cache = CacheService.getScriptCache();
+  if (!force && cache.get(FREEE_STATUS_SYNC_KEY)) return 0;
+  cache.put(FREEE_STATUS_SYNC_KEY, '1', 3600);
+  var jobs = readAll_(JOB_SHEET).filter(function (x) {
+    return str_(x.rec.freeeInvoice) && x.rec.invoice !== INVOICE_OPTIONS[2];
+  });
+  if (!jobs.length) return 0;
+  // 更新トークンは1回しか使えないので、請求書の画面と同時に動かないようにする
+  var lock = LockService.getScriptLock();
+  if (!lock.hasLock() && !lock.tryLock(20000)) return 0;
+  try {
+    var companyId = freeeCompanyId_();
+    var byInvoice = {};
+    jobs.forEach(function (x) {
+      var key = str_(x.rec.freeeInvoiceId) || '#' + str_(x.rec.freeeInvoice);
+      (byInvoice[key] = byInvoice[key] || []).push(x);
+    });
+    var statusBySlot = {};
+    Object.keys(byInvoice).forEach(function (key) {
+      try {
+        var invoice;
+        if (key.charAt(0) === '#') {
+          // 以前に作った請求書（IDを記録していない）：請求書番号で探して、IDを記録する
+          invoice = (freeeFetch_('get', '/iv/invoices', { company_id: companyId, invoice_number: key.slice(1), limit: 5 }).invoices || [])
+            .filter(function (v) { return str_(v.invoice_number) === key.slice(1); })[0];
+          if (!invoice) return;
+          byInvoice[key].forEach(function (x) { updateCells_(JOB_SHEET, x.row, { freeeInvoiceId: str_(invoice.id) }); });
+        } else {
+          invoice = freeeFetch_('get', '/iv/invoices/' + encodeURIComponent(key), { company_id: companyId }).invoice;
+        }
+        var dealStatus = '';
+        if (invoice && invoice.deal_id && invoice.payment_status !== 'settled') {
+          try {
+            dealStatus = str_((freeeFetch_('get', '/api/1/deals/' + invoice.deal_id, { company_id: companyId }).deal || {}).status);
+          } catch (err) {
+            console.log('freee の取引を読めませんでした（権限がないなど）', err && err.message);
+          }
+        }
+        var st = freeeBillStatus_(invoice, dealStatus);
+        if (!st) return;
+        byInvoice[key].forEach(function (x) {
+          if (x.rec.slotId) statusBySlot[x.rec.slotId] = st;
+          if (st === BILL_STATUS[3]) updateCells_(JOB_SHEET, x.row, { invoice: INVOICE_OPTIONS[2] });
+        });
+      } catch (err) {
+        console.error('freee status failed', key, err && err.stack || err);
+      }
+    });
+    var moved = 0;
+    readAll_(ATTEND_SHEET).forEach(function (x) {
+      var st = statusBySlot[x.rec.slotId];
+      var now = billStatusRank_(x.rec.billStatus);
+      // 請求書に入れた行（作成済み・送付済み）だけ進める。手で先に進めた行・未作成の行は変えない
+      if (!st || now < 1 || billStatusRank_(st) <= now) return;
+      updateCells_(ATTEND_SHEET, x.row, { billStatus: st });
+      moved++;
+    });
+    return moved;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** メニュー：freee の送付・入金の状況を今すぐ読む */
+function syncFreeeBillStatusNow() {
+  var n = syncFreeeBillStatus_(true);
+  SpreadsheetApp.getUi().alert('freee の送付・入金の状況を読みました。請求ステータスを進めた行：' + n + '行');
+}
+
 /** freee の取引先一覧から、名前が同じものを探す（見つからない・複数あるときはエラー） */
 function findPartner_(partners, client) {
   var key = clientKey_(client);
@@ -370,7 +472,8 @@ function invoiceSource_() {
     workers[a.slotId].push({
       name: a.name, billStart: a.billStart, billEnd: a.billEnd, actualStart: a.actualStart, actualEnd: a.actualEnd,
       actualBreak: a.actualBreak, start: a.start, end: a.end, billManual: manual, absent: absent,
-      billHours: a.billHours, billAuto: a.billAuto, billTransport: a.billTransport, billMeal: a.billMeal, billAllowance: a.billAllowance
+      billHours: a.billHours, billAuto: a.billAuto, billTransport: a.billTransport, billMeal: a.billMeal, billAllowance: a.billAllowance,
+      _row: x.row, billStatus: a.billStatus
     });
   });
   return { rows: rows, workers: workers };
@@ -497,7 +600,11 @@ function freeeCreateInvoices(req) {
         var created = freeeFetch_('post', '/iv/invoices', null, invoiceRequest_(inv, companyId, partner.id)).invoice || {};
         var number = str_(created.invoice_number) || str_(created.id);
         inv.rows.forEach(function (row) {
-          updateCells_(JOB_SHEET, row, { invoice: INVOICE_OPTIONS[1], freeeInvoice: number });
+          updateCells_(JOB_SHEET, row, { invoice: INVOICE_OPTIONS[1], freeeInvoice: number, freeeInvoiceId: str_(created.id) });
+        });
+        // 請求書に入れた人の「出勤者リスト」の請求ステータスを「作成済み」に
+        invoiceAttendRows_(inv, src).forEach(function (r) {
+          if (billStatusRank_(r.billStatus) < 1) updateCells_(ATTEND_SHEET, r._row, { billStatus: BILL_STATUS[1] });
         });
         return { client: inv.client, title: inv.title, ok: true, number: number, total: created.total_amount || inv.total };
       } catch (err) {

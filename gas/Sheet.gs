@@ -218,6 +218,7 @@ COLUMNS[JOB_SHEET] = [
   ['slotId', '枠ID'],
   ['importId', '取込ID'],
   ['freeeInvoice', 'freee請求書番号'], // freee に請求書を作ると自動で入る（入っている行は二重に作らない）
+  ['freeeInvoiceId', 'freee請求書ID'], // 自動：freee の請求書の番号（送付・入金の状況を freee から読むのに使う）
   ['oldSlotId', '旧枠ID']             // 枠IDを新しい形式に振り直す前の枠ID（送信済みの応募ボタン用）
 ];
 
@@ -287,6 +288,7 @@ COLUMNS[ATTEND_SHEET] = [
   ['billMeal', '食費（請求）'],       // 自動：「案件一覧」の食費（1人分。欠勤は0円）。請求書では消費税10%
   ['billAllowance', '手当（請求）'],  // 担当者：お客様に請求する手当（1人分）。請求書では別の明細・消費税10%
   ['billTotal', '請求合計'],       // 自動：（手入力があればその金額、なければ自動）＋ 交通費 ＋ 食費 ＋ 手当（請求）
+  ['billStatus', '請求ステータス'], // 未作成・作成済み・送付済み・入金済み（手でも選べる。freee に請求書を作ると作成済み、freee で送付・入金すると自動で進む）
   ['userId', 'LINEユーザーID'],
   ['detailSentAt', '詳細連絡日時'],
   ['departure', '出発時間'],        // スタッフからの返信

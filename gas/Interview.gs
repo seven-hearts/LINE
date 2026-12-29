@@ -703,6 +703,7 @@ function onOpen() {
     .addItem('採用分析を更新', 'refreshAnalyticsNow')
     .addItem('freee に請求書を作る', 'showFreeeInvoice')
     .addItem('freee の取引先を読み込む', 'freeeLoadPartners')
+    .addItem('freee の送付・入金の状況を読む', 'syncFreeeBillStatusNow')
     .addItem('給与の振込データを作る（PayPay銀行）', 'showPayroll')
     .addItem('案件ID・枠IDを新しい形式にする', 'migrateJobIds')
     .addSeparator()

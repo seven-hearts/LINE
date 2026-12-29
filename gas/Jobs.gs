@@ -66,6 +66,8 @@ var DEPART_ALERT_MINUTES = 10;
 /** 出発時間を過ぎてもこの時間内なら出発確認を送る（自動処理が止まっていた場合など） */
 var DEPART_CHECK_WINDOW_MINUTES = 60;
 var INVOICE_OPTIONS = ['未', '発行済', '入金済'];
+/** 「出勤者リスト」の請求ステータス（この順に進む。freee の状況で自動で進めるときは、戻さない） */
+var BILL_STATUS = ['未作成', '作成済み', '送付済み', '入金済み'];
 /** 支払期日（末締め）：売上計上月の何か月後の月末か。取引先ごとの例外はここに書く（取引先名はシートと同じ書き方） */
 var PAYMENT_TERM_EXCEPTIONS = {
   '株式会社Switch': 1
@@ -1746,7 +1748,7 @@ function attendRecord_(app, slot, now) {
     name: str_(app.name), phone: str_(app.phone), status: APPLY_STATUS.CONFIRMED,
     client: str_(slot.client || app.client), title: str_(slot.title || app.title), place: str_(slot.place || app.place),
     date: str_(slot.date || app.date), start: normalizeTime_(slot.start || app.start), end: normalizeTime_(slot.end || app.end),
-    payUnit: terms.unit || '', payRate: terms.rate || '',
+    payUnit: terms.unit || '', payRate: terms.rate || '', billStatus: BILL_STATUS[0],
     userId: str_(app.userId), confirmedAt: now, slotId: str_(app.slotId), caseId: str_(app.caseId || slot.caseId)
   };
 }

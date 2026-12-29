@@ -198,3 +198,15 @@ test('請求時間：請求開始〜請求終了（休憩は引かない）。�
   const [inv] = plain(ctx.buildInvoices_([r], '2026/10', { 'A-1': [wk({ billStart: '9:00', billEnd: '18:00', actualBreak: '1:00' })] }));
   assert.strictEqual(inv.lines[0].description, '10/8(木) 展示会運営 09:00〜18:00（9時間）');
 });
+
+test('請求ステータス：freee の送付・入金の状況から', () => {
+  const st = (inv, deal) => ctx.freeeBillStatus_(inv, deal);
+  assert.strictEqual(st({ sending_status: 'unsent', payment_status: 'unsettled', cancel_status: 'uncanceled' }), '作成済み');
+  assert.strictEqual(st({ sending_status: 'sent', payment_status: 'unsettled', cancel_status: 'uncanceled' }), '送付済み');
+  assert.strictEqual(st({ sending_status: 'sent', payment_status: 'unsettled', cancel_status: 'uncanceled' }, 'settled'), '入金済み');
+  assert.strictEqual(st({ sending_status: 'unsent', payment_status: 'settled', cancel_status: 'uncanceled' }), '入金済み');
+  assert.strictEqual(st({ sending_status: 'sent', cancel_status: 'canceled' }), '');
+  assert.deepStrictEqual(plain(ctx.BILL_STATUS), ['未作成', '作成済み', '送付済み', '入金済み']);
+  assert.strictEqual(ctx.billStatusRank_('送付済み'), 2);
+  assert.strictEqual(ctx.billStatusRank_(''), -1);
+});
