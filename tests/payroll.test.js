@@ -372,7 +372,7 @@ test('freee の請求書：数量＝人数・単価＝出勤者リストの請�
   ];
   const res = plain(c.invoiceRowLines_(row, workers));
   assert.deepStrictEqual(res.lines.map((l) => [l.description, l.quantity, l.unit_price, l.tax_rate]), [
-    ['10/8(木) 展示会（ST） 09:00〜18:00（9時間）×2名', 2, 14400, 10],
+    ['10/8(木) 展示会（ST） 09:00〜18:00（9時間×1600円）×2名', 2, 14400, 10],
     ['10/8(木) 展示会（ST）', 1, 12000, 10],
     ['10/8(木) 展示会（ST）（キャンセル）', 1, 5000, 10],
     ['10/8(木) 交通費×3名', 3, 660, 0],

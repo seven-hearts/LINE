@@ -196,7 +196,8 @@ function invoiceRowLines_(row, workers, client, opts) {
       if (b.source === 'planned') planned.push(w.name || '（名前なし）');
       var hours = toNum_(w.billHours) !== null ? toNum_(w.billHours) : b.hours;
       var times = normalizeTime_(b.start) + '〜' + normalizeTime_(b.end);
-      main.push({ description: day + ' ' + title + ' ' + times + '（' + hours + '時間）', sales_date: date, unit_price: toNum_(w.billAuto), tax_rate: INVOICE_TAX_RATE, sort: '1' + times });
+      var rate = toNum_(w.billRate) !== null ? toNum_(w.billRate) : toNum_(row.unitPrice); // 時給の単価（品名に「×1600円」と入れる）
+      main.push({ description: day + ' ' + title + ' ' + times + '（' + hours + '時間' + (rate !== null ? '×' + rate + '円' : '') + '）', sales_date: date, unit_price: toNum_(w.billAuto), tax_rate: INVOICE_TAX_RATE, sort: '1' + times });
     } else {
       main.push({ description: day + ' ' + title, sales_date: date, unit_price: toNum_(w.billAuto), tax_rate: INVOICE_TAX_RATE, sort: '1' });
     }
@@ -527,7 +528,7 @@ function invoiceSource_() {
       name: a.name, billStart: a.billStart, billEnd: a.billEnd, actualStart: a.actualStart, actualEnd: a.actualEnd,
       actualBreak: a.actualBreak, start: a.start, end: a.end, billManual: manual, absent: absent,
       billHours: a.billHours, billAuto: a.billAuto, billTransport: a.billTransport, billMeal: a.billMeal, billAllowance: a.billAllowance,
-      _row: x.row, billStatus: a.billStatus
+      _row: x.row, billStatus: a.billStatus, billRate: a.billRate
     });
   });
   return { rows: rows, workers: workers };

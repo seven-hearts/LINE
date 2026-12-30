@@ -28,7 +28,7 @@ test('時給：数量＝人数、単価＝1人の請求額。交通費は別の�
   const [inv] = plain(ctx.buildInvoices_(rows, '2026/10', byRow(rows)));
   assert.deepStrictEqual(inv.problems, []);
   assert.deepStrictEqual(inv.lines.map((l) => [l.description, l.quantity, l.unit, l.unit_price, l.tax_rate]), [
-    ['10/8(木) 展示会運営（ST） 08:30〜17:30（9時間）×3名', 3, '名', 14400, 10],
+    ['10/8(木) 展示会運営（ST） 08:30〜17:30（9時間×1600円）×3名', 3, '名', 14400, 10],
     ['10/8(木) 交通費×3名', 3, '名', 660, 0]
   ]);
   assert.strictEqual(inv.subtotal, 14400 * 3 + 660 * 3);
@@ -104,9 +104,9 @@ test('出勤者リストの人ごとの時間・金額でまとめる', () => {
     wk({ name: '鈴木', actualStart: '', actualEnd: '' })
   ]));
   assert.deepStrictEqual(res.lines.map((l) => [l.description, l.quantity, l.unit_price]), [
-    ['10/8(木) 展示会運営（ST） 08:30〜17:30（9時間）', 1, 14400],
-    ['10/8(木) 展示会運営（ST） 08:30〜18:00（9.5時間）', 1, 15200],
-    ['10/8(木) 展示会運営（ST） 09:00〜17:00（8時間）', 1, 12800],
+    ['10/8(木) 展示会運営（ST） 08:30〜17:30（9時間×1600円）', 1, 14400],
+    ['10/8(木) 展示会運営（ST） 08:30〜18:00（9.5時間×1600円）', 1, 15200],
+    ['10/8(木) 展示会運営（ST） 09:00〜17:00（8時間×1600円）', 1, 12800],
     ['10/8(木) 交通費×3名', 3, 660]
   ]);
   assert.deepStrictEqual(res.warnings, ['勤務開始・終了時間が未入力のため予定の時間で請求：鈴木']);
@@ -125,7 +125,7 @@ test('freee に送る形（税抜・外税・御中）と、取引先の照合',
   assert.strictEqual(body.partner_title, '御中');
   assert.strictEqual(body.payment_date, '2026-12-31');
   assert.deepStrictEqual(body.lines[0], {
-    type: 'item', description: '10/8(木) 展示会運営（ST） 08:30〜17:30（9時間）×3名', sales_date: '2026-10-08',
+    type: 'item', description: '10/8(木) 展示会運営（ST） 08:30〜17:30（9時間×1600円）×3名', sales_date: '2026-10-08',
     quantity: 3, unit: '名', unit_price: '14400', tax_rate: 10
   });
   assert.strictEqual(body.lines[1].tax_rate, 0); // 交通費
@@ -196,7 +196,7 @@ test('請求時間：請求開始〜請求終了（休憩は引かない）。�
   assert.strictEqual(plain(ctx.billSpan_({ billStart: '9:00', billEnd: '12:00' }, row({ notes: '5時間保証' }))).hours, 5);  // 保証時間
   // 請求書の品名も同じ請求時間
   const [inv] = plain(ctx.buildInvoices_([r], '2026/10', { 'A-1': [wk({ billStart: '9:00', billEnd: '18:00', actualBreak: '1:00' })] }));
-  assert.strictEqual(inv.lines[0].description, '10/8(木) 展示会運営（ST） 09:00〜18:00（9時間）');
+  assert.strictEqual(inv.lines[0].description, '10/8(木) 展示会運営（ST） 09:00〜18:00（9時間×1600円）');
 });
 
 test('請求ステータス：freee の送付・入金の状況から', () => {
@@ -238,11 +238,11 @@ test('株式会社Ｓｗｉｔｃｈの受付業務は、月ごとに1枚（品�
     ['株式会社テスト', '2026年11月分 受付業務', [5]]
   ]);
   assert.deepStrictEqual(invs[0].lines.map((l) => l.description), [
-    '11/3(火) 受付業務（ST） ABCハウジング中百舌鳥住宅公園 08:30〜17:30（9時間）',
-    '11/23(月) ABCハウジング受付業務（ST） ABCハウジングウェルビーみのお 08:30〜17:30（9時間）'
+    '11/3(火) 受付業務（ST） ABCハウジング中百舌鳥住宅公園 08:30〜17:30（9時間×1600円）',
+    '11/23(月) ABCハウジング受付業務（ST） ABCハウジングウェルビーみのお 08:30〜17:30（9時間×1600円）'
   ]);
-  assert.strictEqual(invs[1].lines[0].description, '11/1(日) ミキハウスランド（ST） 08:30〜17:30（9時間）'); // ほかは場所なし
-  assert.strictEqual(invs[2].lines[0].description, '11/5(木) 受付業務（ST） 08:30〜17:30（9時間）');
+  assert.strictEqual(invs[1].lines[0].description, '11/1(日) ミキハウスランド（ST） 08:30〜17:30（9時間×1600円）'); // ほかは場所なし
+  assert.strictEqual(invs[2].lines[0].description, '11/5(木) 受付業務（ST） 08:30〜17:30（9時間×1600円）');
 });
 
 test('Ｓｗｉｔｃｈの受付業務：月末から月初へ続く日程は前の月にまとめる', () => {
