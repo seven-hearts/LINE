@@ -887,6 +887,15 @@ function updateWorkPay_(sh, header, range, e) {
 /** 黄色：時間外（8時間超）・深夜（22時〜5時）の割増がある行の、勤務時間のセル */
 var PREMIUM_COLOR = '#fff59d';
 var PREMIUM_CELL_LABELS = ['勤務開始時間', '勤務終了時間', '実働時間'];
+/** 黄色（濃いめ）：勤務開始時間・勤務終了時間が、開始予定時間・終了予定時間と違うセル */
+var TIME_DIFF_COLOR = '#ffd54f';
+var TIME_DIFF_CELLS = { '勤務開始時間': ['actualStart', 'start'], '勤務終了時間': ['actualEnd', 'end'] };
+
+/** 勤務の時間が入っていて、予定の時間と違うか */
+function timeDiffers_(actual, planned) {
+  var a = normalizeTime_(actual), p = normalizeTime_(planned);
+  return !!a && !!p && a !== p;
+}
 
 /** 時間を入れる列。セルが時刻の書式だと、Apps Script では日本時間で約19分ずれて読めてしまうため、表示されている文字で読む */
 var PAY_TIME_LABELS = ['勤務開始時間', '勤務終了時間', '休憩時間', '請求開始時間', '請求終了時間'];
@@ -919,6 +928,7 @@ function writePayRows_(sh, header, firstRow, values, timesShown, slots, olds) {
   var out = {};
   PAY_OUTPUT_COLUMNS.concat(BILL_OUTPUT_COLUMNS).forEach(function (c) { out[c[1]] = []; });
   var colors = [];
+  var diffColors = { '勤務開始時間': [], '勤務終了時間': [] };
   var memos = []; // 振込済みで、計算し直した給与額が振り込んだ額と違う行の管理メモ
   values.forEach(function (v, k) {
     var app = rowToRecord_(ATTEND_SHEET, header, v);
@@ -940,6 +950,10 @@ function writePayRows_(sh, header, firstRow, values, timesShown, slots, olds) {
       out[c[1]].push([keep ? (header[c[1]] === undefined ? '' : v[header[c[1]]]) : f[c[0]]]);
     });
     colors.push(f.premium ? PREMIUM_COLOR : '');
+    Object.keys(TIME_DIFF_CELLS).forEach(function (l) {
+      var c = TIME_DIFF_CELLS[l];
+      diffColors[l].push(timeDiffers_(app[c[0]], app[c[1]]) ? TIME_DIFF_COLOR : '');
+    });
     var memo = paidPayMemo_(app, f);
     if (memo) memos.push({ row: firstRow + k, memo: appendMemo_(app.adminMemo, memo) });
   });
@@ -950,7 +964,8 @@ function writePayRows_(sh, header, firstRow, values, timesShown, slots, olds) {
   PREMIUM_CELL_LABELS.forEach(function (l) {
     if (header[l] === undefined) return;
     var range = sh.getRange(firstRow, header[l] + 1, values.length, 1);
-    range.setBackgrounds(colors.map(function (c) { return [c || null]; }));
+    // 予定と違う勤務開始・終了時間は濃い黄色、割増のある行は黄色
+    range.setBackgrounds(colors.map(function (c, k) { return [(diffColors[l] && diffColors[l][k]) || c || null]; }));
   });
 }
 
@@ -1770,7 +1785,22 @@ function handleEndReport_(ev, userId, text) {
     var report = t.mode === 'report' ? text : str_(t.app.endReport) + '\n' + text;
     var f = { endReport: report.slice(0, 2000) };
     if (t.mode === 'report') f.endReportAt = now_();
+    // 報告の開始・終了・休憩を勤務開始時間・勤務終了時間・休憩時間に入れる（手で直した列は変えない）
+    var times = workReportFills_(t.app, text, t.mode === 'append' ? str_(t.app.endReport) : '');
+    Object.keys(times).forEach(function (k) { f[k] = times[k]; });
+    // 請求開始・終了時間も、手で変えていなければ勤務の時間に合わせる
+    var olds = {};
+    BILL_TIME_PAIRS.forEach(function (p) { if (times[p[0]] !== undefined) olds[p[0]] = t.app[p[0]]; });
+    var bills = billTimeFills_(Object.assign({}, t.app, times), olds);
+    Object.keys(bills).forEach(function (k) { f[k] = bills[k]; });
     updateCells_(ATTEND_SHEET, t.app._row, f);
+    if (Object.keys(times).length) {
+      try {
+        recalcPayRows_([t.app._row]); // 実働時間・給与・請求の時間を計算し直し、予定と違う時間を黄色に
+      } catch (err) {
+        logError_('終了報告の勤務時間の計算', userId, err);
+      }
+    }
     return t;
   });
   if (!hit) return false;

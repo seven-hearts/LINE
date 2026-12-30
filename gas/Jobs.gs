@@ -1423,6 +1423,65 @@ function endCheckText_() {
     '（返信の例）\n開始 9:00\n終了 18:00\n休憩 1時間';
 }
 
+/**
+ * 終了報告の文 → 勤務開始・終了時間と休憩時間（読めなかったものは入れない）。
+ * 「開始 9:00 / 終了 18:00 / 休憩 1時間」「9時〜18時半 休憩45分」「出勤9:00 退勤17:30 休憩なし」などを読む
+ * @return {{actualStart: (string|undefined), actualEnd: (string|undefined), actualBreak: (string|undefined)}}
+ */
+function parseWorkReport_(text) {
+  var s = str_(text);
+  if (s.normalize) s = s.normalize('NFKC');
+  s = s.replace(/[〜～~ー－−―]/g, '〜');
+  var TIME = '(\\d{1,2})\\s*(?:[:時]\\s*(半|\\d{1,2})?\\s*分?)?';
+  var hm = function (h, m) {
+    var min = m === '半' ? 30 : +(m || 0);
+    if (+h > 30 || min > 59) return undefined;
+    return pad2_(+h) + ':' + pad2_(min);
+  };
+  var out = {};
+  var m;
+  if ((m = new RegExp('(?:開始|出勤|入り|スタート)[^\\d\\n]{0,6}' + TIME).exec(s))) out.actualStart = hm(m[1], m[2]);
+  if ((m = new RegExp('(?:終了|退勤|上がり|あがり|終わり|おわり)[^\\d\\n]{0,6}' + TIME).exec(s))) out.actualEnd = hm(m[1], m[2]);
+  if (!out.actualStart || !out.actualEnd) {
+    // 「9:00〜18:00」「9時から18時」（時刻の書き方のときだけ）
+    var T2 = '(\\d{1,2})\\s*(?::\\s*(\\d{2})|時\\s*(半|\\d{1,2})?\\s*分?)';
+    if ((m = new RegExp(T2 + '\\s*(?:〜|から|-)\\s*' + T2).exec(s))) {
+      if (!out.actualStart) out.actualStart = hm(m[1], m[2] || m[3]);
+      if (!out.actualEnd) out.actualEnd = hm(m[4], m[5] || m[6]);
+    }
+  }
+  if (/休憩[^\d\n]{0,4}(?:なし|無し|無|0\s*(?:分|時間)?(?!\d|:|\.))/.test(s)) out.actualBreak = '0:00';
+  else if ((m = /休憩[^\d\n]{0,4}(\d{1,2}):(\d{2})/.exec(s))) out.actualBreak = +m[1] + ':' + m[2];
+  else if ((m = /休憩[^\d\n]{0,4}(?:(\d+(?:\.\d+)?)\s*(?:時間|h|H))?\s*(?:(\d+)\s*(?:分|m|min))?/.exec(s)) && (m[1] || m[2])) {
+    var min = Math.round((+m[1] || 0) * 60 + (+m[2] || 0));
+    out.actualBreak = Math.floor(min / 60) + ':' + pad2_(min % 60);
+  }
+  Object.keys(out).forEach(function (k) { if (out[k] === undefined) delete out[k]; });
+  return out;
+}
+
+/**
+ * 終了報告から「出勤者リスト」に入れる勤務時間（変える列 → 値）。
+ * 空欄の列と、前の報告から入れたままの列（続けて送られた訂正）だけ変える。担当者が手で直した列は変えない
+ * @param {string} newText 今回のメッセージ  @param {string=} oldText それより前の報告（続けて送られたとき）
+ */
+function workReportFills_(app, newText, oldText) {
+  // 続けて送られたもの（newText）は、前の報告（oldText）より優先する（「すみません、終了 18:30でした」など）
+  var before = oldText ? parseWorkReport_(oldText) : {};
+  var now = Object.assign({}, before, parseWorkReport_(newText));
+  var same = function (k, a, b) {
+    return k === 'actualBreak' ? breakHours_(a) === breakHours_(b) : normalizeTime_(a) === normalizeTime_(b);
+  };
+  var out = {};
+  Object.keys(now).forEach(function (k) {
+    var cur = str_(app[k]);
+    if (cur === '' || (before[k] !== undefined && same(k, cur, before[k]))) {
+      if (!same(k, cur, now[k]) || cur === '') out[k] = now[k];
+    }
+  });
+  return out;
+}
+
 function endThanksText_() {
   return '返信ありがとうございます。本日もご勤務お疲れ様でした。\n\nお気をつけておかえりください';
 }

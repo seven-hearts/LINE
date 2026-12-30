@@ -502,3 +502,27 @@ test('請求開始・終了時間：勤務開始・終了時間を入れる。�
   assert.deepStrictEqual(f({ actualStart: '', billStart: '09:00' }, { actualStart: '9:00' }), { billStart: '' });
   assert.strictEqual(c.cellTimeText_('0.75'), '18:00');
 });
+
+test('終了報告：開始・終了・休憩を読み、空欄か前の報告のままの列だけ入れる', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Jobs.gs', 'JobsApp.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const p = (t) => plain(c.parseWorkReport_(t));
+  assert.deepStrictEqual(p('開始 9:00\n終了 18:00\n休憩 1時間'), { actualStart: '09:00', actualEnd: '18:00', actualBreak: '1:00' });
+  assert.deepStrictEqual(p('9時〜18時半 休憩45分'), { actualStart: '09:00', actualEnd: '18:30', actualBreak: '0:45' });
+  assert.deepStrictEqual(p('出勤9:00 退勤17:30 休憩なし'), { actualStart: '09:00', actualEnd: '17:30', actualBreak: '0:00' });
+  assert.deepStrictEqual(p('開始９：００\n終了１７：００\n休憩１：００'), { actualStart: '09:00', actualEnd: '17:00', actualBreak: '1:00' });
+  assert.deepStrictEqual(p('お疲れ様です。9:30から18:00まで、休憩1時間30分でした'), { actualStart: '09:30', actualEnd: '18:00', actualBreak: '1:30' });
+  assert.deepStrictEqual(p('お疲れ様でした！'), {});
+  const f = (app, text, old) => plain(c.workReportFills_(Object.assign({ actualStart: '', actualEnd: '', actualBreak: '' }, app), text, old));
+  assert.deepStrictEqual(f({}, '開始 9:00 終了 18:00 休憩 1時間'), { actualStart: '09:00', actualEnd: '18:00', actualBreak: '1:00' });
+  assert.deepStrictEqual(f({ actualEnd: '18:30' }, '開始 9:00 終了 18:00'), { actualStart: '09:00' }); // 手で入れた終了はそのまま
+  // 続けて訂正：「終了 18:30でした」→ 前の報告のまま（18:00）なら直す
+  assert.deepStrictEqual(f({ actualStart: '09:00', actualEnd: '18:00', actualBreak: '1:00' }, 'すみません、終了 18:30でした', '開始 9:00 終了 18:00 休憩 1時間'), { actualEnd: '18:30' });
+  assert.deepStrictEqual(f({ actualStart: '09:00', actualEnd: '18:00', actualBreak: '1:00' }, '終了 18:30', '開始 9:00 終了 18:00 休憩 1時間'), { actualEnd: '18:30' });
+  // 予定と違う時間
+  assert.strictEqual(c.timeDiffers_('9:30', '09:00'), true);
+  assert.strictEqual(c.timeDiffers_('9:00', '09:00'), false);
+  assert.strictEqual(c.timeDiffers_('', '09:00'), false);
+});
