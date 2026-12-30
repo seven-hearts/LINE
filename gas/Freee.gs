@@ -96,6 +96,21 @@ function transportTaxIncluded_(client) {
   return TRANSPORT_TAX_INCLUDED_CLIENTS.some(function (c) { return key.indexOf(clientKey_(c)) >= 0; });
 }
 
+/**
+ * 月ごとに1枚の請求書にまとめる取引先とタイトル（タイトルに titleIncludes を含む行）。件名は title、明細の品名にタイトルと場所を入れる
+ * 例：株式会社Ｓｗｉｔｃｈの「受付業務」「ABCハウジング受付業務」→「2026年11月分 受付業務」の1枚
+ */
+var INVOICE_MERGE_RULES = [
+  { client: '株式会社Switch', titleIncludes: '受付業務', title: '受付業務' }
+];
+
+function invoiceMergeRule_(client, title) {
+  var t = clientKey_(title);
+  return INVOICE_MERGE_RULES.filter(function (m) {
+    return clientKey_(m.client) === clientKey_(client) && t.indexOf(clientKey_(m.titleIncludes)) >= 0;
+  })[0] || null;
+}
+
 /** 請求書の交通費の品名：「交通費(梅田～尼崎センタープール前)往復」。始点・終点が空欄なら「交通費」 */
 function transportLabel_(row) {
   var from = stationName_(row.transportFrom), to = stationName_(row.transportTo);
@@ -124,7 +139,7 @@ function groupLines_(items) {
  *   undefined なら出勤者リストに誰もいない（請求しない）
  * @return {{lines: Array, problem: string, warnings: Array<string>}}
  */
-function invoiceRowLines_(row, workers, client) {
+function invoiceRowLines_(row, workers, client, opts) {
   var d = parseYmd_(row.date);
   var warnings = [];
   if (!d) return { lines: [], problem: '日程が入っていません', warnings: warnings };
@@ -143,6 +158,7 @@ function invoiceRowLines_(row, workers, client) {
   var day = invoiceDay_(row);
   var date = d.getFullYear() + '-' + pad2_(d.getMonth() + 1) + '-' + pad2_(d.getDate());
   var title = str_(row.title) + (str_(row.role) ? '（' + str_(row.role) + '）' : ''); // タイトルの右にポジション（例：展示会運営（ST））
+  if (opts && opts.withPlace && str_(row.place)) title += ' ' + str_(row.place); // まとめた請求書は場所も入れる
   var taxIn = transportTaxIncluded_(client || row.client);
   var transportLabel = transportLabel_(row);
   var main = [], extras = [], planned = [];
@@ -199,14 +215,15 @@ function buildInvoices_(rows, ym, workers, defaultMonths) {
     if (str_(r.invoice) && r.invoice !== INVOICE_OPTIONS[0]) return; // 発行済・入金済
     if (str_(r.freeeInvoice)) return;
     var client = str_(r.client) || '（取引先名なし）';
-    var title = str_(r.title);
+    var merge = invoiceMergeRule_(client, r.title);
+    var title = merge ? merge.title : str_(r.title); // 月ごとに1枚にまとめる取引先・タイトル（INVOICE_MERGE_RULES）
     var key = clientKey_(client) + '\n' + clientKey_(title);
     if (!byKey[key]) {
       byKey[key] = { key: key, client: client, title: title, rows: [], lines: [], problems: [], warnings: [] };
       order.push(key);
     }
     var inv = byKey[key];
-    var res = invoiceRowLines_(r, workers && r.slotId ? workers[r.slotId] : undefined, client);
+    var res = invoiceRowLines_(r, workers && r.slotId ? workers[r.slotId] : undefined, client, { withPlace: !!merge });
     var where = (r._row ? r._row + '行目 ' : '') + invoiceDay_(r) + ' ' + str_(r.title);
     if (res.problem) inv.problems.push(where + '：' + res.problem);
     if (!str_(r.client)) inv.problems.push(where + '：取引先名が入っていません');

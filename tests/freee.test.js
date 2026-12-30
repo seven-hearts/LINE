@@ -220,3 +220,27 @@ test('請求書の交通費の品名：交通費(始点～終点)往復。空欄
   const pp = plain(ctx.invoiceRowLines_(row({ client: '株式会社パワープロジェクト', transportFrom: '梅田', transportTo: '尼崎センタープール前' }), [wk({ billTransport: 1100 })])).lines;
   assert.strictEqual(pp[1].description, '10/8(木) 交通費(梅田～尼崎センタープール前)往復（税込1100円）');
 });
+
+test('株式会社Ｓｗｉｔｃｈの受付業務は、月ごとに1枚（品名にタイトルと場所）', () => {
+  const sw = (o) => rowS(Object.assign({ client: '株式会社Ｓｗｉｔｃｈ', role: 'ST', transport: '' }, o));
+  const rows = [
+    sw({ _row: 2, title: '受付業務', place: 'ABCハウジング中百舌鳥住宅公園', date: '2026/11/03', salesMonth: '2026/11' }),
+    sw({ _row: 3, title: 'ABCハウジング受付業務', place: 'ABCハウジングウェルビーみのお', date: '2026/11/23', salesMonth: '2026/11' }),
+    sw({ _row: 4, title: 'ミキハウスランド', place: 'インテックス大阪', date: '2026/11/01', salesMonth: '2026/11' }),
+    rowS({ _row: 5, client: '株式会社テスト', title: '受付業務', place: '会場', date: '2026/11/05', salesMonth: '2026/11' })
+  ];
+  const workers = {};
+  rows.forEach((r) => { workers[r.slotId] = [wk({ billTransport: 0 })]; });
+  const invs = plain(ctx.buildInvoices_(rows, '2026/11', workers));
+  assert.deepStrictEqual(invs.map((i) => [i.client, i.subject, i.rows]), [
+    ['株式会社Ｓｗｉｔｃｈ', '2026年11月分 受付業務', [2, 3]],
+    ['株式会社Ｓｗｉｔｃｈ', '2026年11月分 ミキハウスランド', [4]],
+    ['株式会社テスト', '2026年11月分 受付業務', [5]]
+  ]);
+  assert.deepStrictEqual(invs[0].lines.map((l) => l.description), [
+    '11/3(火) 受付業務（ST） ABCハウジング中百舌鳥住宅公園 08:30〜17:30（9時間）',
+    '11/23(月) ABCハウジング受付業務（ST） ABCハウジングウェルビーみのお 08:30〜17:30（9時間）'
+  ]);
+  assert.strictEqual(invs[1].lines[0].description, '11/1(日) ミキハウスランド（ST） 08:30〜17:30（9時間）'); // ほかは場所なし
+  assert.strictEqual(invs[2].lines[0].description, '11/5(木) 受付業務（ST） 08:30〜17:30（9時間）');
+});
