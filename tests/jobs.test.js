@@ -1620,6 +1620,17 @@ test('案件一覧の確定スタッフ：確定した順に名前、列の番�
     { slotId: 'S1', name: '田中', status: '確定', confirmedAt: '2026/12/02 10:00:00', _row: 7 },
     { slotId: 'S2', name: 'ＦＩＦＴＹ株式会社', status: '確定', confirmedAt: '2026/12/03 10:00:00', _row: 8 }
   ])));
-  assert.deepStrictEqual(by, { S1: ['山田', '佐藤', '田中'], S2: ['ＦＩＦＴＹ株式会社'] });
+  assert.deepStrictEqual(by, {
+    S1: [{ name: '山田', color: '' }, { name: '佐藤', color: '' }, { name: '田中', color: '' }],
+    S2: [{ name: 'ＦＩＦＴＹ株式会社', color: '' }]
+  });
+  const colored = JSON.parse(JSON.stringify(c.confirmedNamesBySlot_([
+    { slotId: 'S', name: 'A', status: '確定', workStatus: '出勤', confirmedAt: '1' },
+    { slotId: 'S', name: 'B', status: '確定', workStatus: '遅刻', confirmedAt: '2' },
+    { slotId: 'S', name: 'C', status: '取消', workStatus: '連絡欠勤', confirmedAt: '3' },
+    { slotId: 'S', name: 'D', status: '取消', workStatus: '無断欠勤', confirmedAt: '4' },
+    { slotId: 'S', name: 'E', status: '確定', workStatus: '出発確認済', confirmedAt: '5' }
+  ])));
+  assert.deepStrictEqual(colored.S.map((x) => [x.name, x.color]), [['A', '#9fc5e8'], ['B', '#ffe599'], ['C', '#e8e8e8'], ['D', '#999999'], ['E', '']]);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(c.confirmedNameColumns_(['募集状況', '備考', '確定スタッフ2', '確定スタッフ1', '確定スタッフ10']))), [4, 3, 5]);
 });

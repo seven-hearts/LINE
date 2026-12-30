@@ -143,7 +143,8 @@ function recountSlots_() {
 }
 
 /**
- * 「案件一覧」のいちばん右の「確定スタッフ1」「確定スタッフ2」…の列に、「出勤者リスト」で確定の人の名前を確定した順に入れる。
+ * 「案件一覧」のいちばん右の「確定スタッフ1」「確定スタッフ2」…の列に、「出勤者リスト」で確定の人の名前を確定した順に入れる
+ * （欠勤で取消になった人も残してグレーに。セルの色は勤務ステータス：CONFIRMED_NAME_COLORS）。
  * 足りなければ列を右に足す（減っても列は残し、空にする）。変わったときだけ書く
  */
 function syncConfirmedNames_() {
@@ -172,14 +173,21 @@ function syncConfirmedNames_() {
   var slotIds = sh.getRange(2, header['枠ID'] + 1, n, 1).getValues();
   var range = sh.getRange(2, first, n, cols.length);
   var cur = range.getValues();
-  var changed = false;
+  var curBg = range.getBackgrounds();
+  var changed = false, bgChanged = false;
+  var bgs = [];
   var out = slotIds.map(function (v, r) {
     var list = names[str_(v[0])] || [];
-    var row = cols.map(function (c, i) { return list[i] || ''; });
+    var row = cols.map(function (c, i) { return list[i] ? list[i].name : ''; });
+    var bg = cols.map(function (c, i) { return list[i] && list[i].color ? list[i].color : null; });
     if (row.some(function (x, i) { return str_(cur[r][i]) !== x; })) changed = true;
+    // 色なしのセルは '#ffffff' と読める
+    if (bg.some(function (x, i) { return (x || '#ffffff') !== String(curBg[r][i]).toLowerCase(); })) bgChanged = true;
+    bgs.push(bg);
     return row;
   });
   if (changed) range.setValues(out);
+  if (bgChanged) range.setBackgrounds(bgs); // 出勤：青・遅刻：黄色・連絡欠勤：薄いグレー・無断欠勤：濃いグレー
 }
 
 var CONFIRMED_NAME_LABEL = '確定スタッフ';
@@ -1197,6 +1205,13 @@ function onAttendEdit_(e) {
   } catch (err) {
     console.error('updateWorkPay failed', err && err.stack || err);
     logError_('出勤者リスト：給与・請求の計算', '', err);
+  }
+  // 勤務ステータスを変えたら、「案件一覧」の確定スタッフの色をすぐ変える
+  try {
+    var col = headerMap_(sh)['勤務ステータス'];
+    if (col !== undefined && e.range.getColumn() <= col + 1 && e.range.getLastColumn() >= col + 1) syncConfirmedNames_();
+  } catch (err) {
+    console.error('confirmed names failed', err && err.stack || err);
   }
 }
 

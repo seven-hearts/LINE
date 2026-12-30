@@ -1812,15 +1812,28 @@ function regKana_(rec) {
 }
 
 /** 確定したときに「出勤者リスト」に入れる行（slot は「案件一覧」の行。なければ「案件応募」の値だけで作る） */
-/** 「出勤者リスト」の確定の人の名前を、枠IDごとに確定した順（出勤者リストに追加した日時、同じなら行の順）に */
+/** 「案件一覧」の確定スタッフのセルの色（勤務ステータスごと） */
+var CONFIRMED_NAME_COLORS = {};
+CONFIRMED_NAME_COLORS[WORK_STATUS.ARRIVED] = '#9fc5e8';       // 出勤：青
+CONFIRMED_NAME_COLORS[WORK_STATUS.LATE] = '#ffe599';          // 遅刻：黄色
+CONFIRMED_NAME_COLORS[WORK_STATUS.ABSENT_NOTICE] = '#e8e8e8'; // 連絡欠勤：薄いグレー
+CONFIRMED_NAME_COLORS[WORK_STATUS.ABSENT] = '#999999';        // 無断欠勤：濃いグレー
+
+/**
+ * 「出勤者リスト」の確定の人（欠勤で取消になった人も）の名前と色を、枠IDごとに確定した順（出勤者リストに追加した日時、同じなら行の順）に
+ * @return {Object} 枠ID → [{ name, color }]
+ */
 function confirmedNamesBySlot_(attends) {
   var by = {};
-  attends.filter(function (a) { return a.status === APPLY_STATUS.CONFIRMED && a.slotId && str_(a.name); })
+  attends.filter(function (a) {
+    var absent = a.status === ATTEND_CANCELLED && ABSENT_STATUSES.indexOf(a.workStatus) >= 0;
+    return (a.status === APPLY_STATUS.CONFIRMED || absent) && a.slotId && str_(a.name);
+  })
     .sort(function (a, b) {
       var x = str_(a.confirmedAt), y = str_(b.confirmedAt);
       return x < y ? -1 : x > y ? 1 : (a._row || 0) - (b._row || 0);
     })
-    .forEach(function (a) { (by[a.slotId] = by[a.slotId] || []).push(str_(a.name)); });
+    .forEach(function (a) { (by[a.slotId] = by[a.slotId] || []).push({ name: str_(a.name), color: CONFIRMED_NAME_COLORS[a.workStatus] || '' }); });
   return by;
 }
 
