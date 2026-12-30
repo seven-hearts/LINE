@@ -295,7 +295,7 @@ function invoiceRequest_(inv, companyId, partnerId) {
     withholding_tax_entry_method: 'out',
     lines: inv.lines.map(function (l) {
       return {
-        type: 'item', description: l.description, sales_date: l.sales_date,
+        type: 'item', description: l.description, // 取引日（sales_date）は入れない（日付は品名の先頭に入っている）
         quantity: l.quantity, unit: l.unit, unit_price: String(l.unit_price), tax_rate: l.tax_rate
       };
     })

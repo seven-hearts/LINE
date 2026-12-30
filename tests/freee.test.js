@@ -125,7 +125,7 @@ test('freee に送る形（税抜・外税・御中）と、取引先の照合',
   assert.strictEqual(body.partner_title, '御中');
   assert.strictEqual(body.payment_date, '2026-12-31');
   assert.deepStrictEqual(body.lines[0], {
-    type: 'item', description: '10/8(木) 展示会運営（ST） 08:30〜17:30（9時間×1600円）×3名', sales_date: '2026-10-08',
+    type: 'item', description: '10/8(木) 展示会運営（ST） 08:30〜17:30（9時間×1600円）×3名',
     quantity: 3, unit: '名', unit_price: '14400', tax_rate: 10
   });
   assert.strictEqual(body.lines[1].tax_rate, 0); // 交通費
