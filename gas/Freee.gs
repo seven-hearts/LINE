@@ -142,7 +142,7 @@ function invoiceRowLines_(row, workers, client) {
 
   var day = invoiceDay_(row);
   var date = d.getFullYear() + '-' + pad2_(d.getMonth() + 1) + '-' + pad2_(d.getDate());
-  var title = str_(row.title) + (row.role && row.role !== DEFAULT_ROLE ? '（' + row.role + '）' : '');
+  var title = str_(row.title) + (str_(row.role) ? '（' + str_(row.role) + '）' : ''); // タイトルの右にポジション（例：展示会運営（ST））
   var taxIn = transportTaxIncluded_(client || row.client);
   var transportLabel = transportLabel_(row);
   var main = [], extras = [], planned = [];
