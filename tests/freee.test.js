@@ -244,3 +244,23 @@ test('株式会社Ｓｗｉｔｃｈの受付業務は、月ごとに1枚（品�
   assert.strictEqual(invs[1].lines[0].description, '11/1(日) ミキハウスランド（ST） 08:30〜17:30（9時間）'); // ほかは場所なし
   assert.strictEqual(invs[2].lines[0].description, '11/5(木) 受付業務（ST） 08:30〜17:30（9時間）');
 });
+
+test('Ｓｗｉｔｃｈの受付業務：月末から月初へ続く日程は前の月にまとめる', () => {
+  const sw = (o) => rowS(Object.assign({ client: '株式会社Ｓｗｉｔｃｈ', title: '受付業務', place: 'ABCハウジング中百舌鳥住宅公園', role: 'ST', transport: '' }, o));
+  const rows = [
+    sw({ _row: 2, date: '2027/01/30', salesMonth: '2027/01' }),
+    sw({ _row: 3, date: '2027/01/31', salesMonth: '2027/01' }),
+    sw({ _row: 4, date: '2027/02/01', salesMonth: '2027/02' }),          // 1/30〜2/1 と続く → 1月分
+    sw({ _row: 5, date: '2027/02/07', salesMonth: '2027/02' }),          // 続いていない → 2月分
+    sw({ _row: 6, date: '2027/02/01', salesMonth: '2027/02', place: 'ABCハウジングウェルビーみのお' }), // 別の場所で前の日がない → 2月分
+    rowS({ _row: 7, client: '株式会社Ｓｗｉｔｃｈ', title: 'ミキハウスランド', date: '2027/01/31', salesMonth: '2027/01' }),
+    rowS({ _row: 8, client: '株式会社Ｓｗｉｔｃｈ', title: 'ミキハウスランド', date: '2027/02/01', salesMonth: '2027/02' }) // まとめる対象でない → 2月分
+  ];
+  const workers = {};
+  rows.forEach((r) => { workers[r.slotId] = [wk({ billTransport: 0 })]; });
+  const jan = plain(ctx.buildInvoices_(rows, '2027/01', workers));
+  assert.deepStrictEqual(jan.map((i) => [i.subject, i.rows]), [['2027年1月分 受付業務', [2, 3, 4]], ['2027年1月分 ミキハウスランド', [7]]]);
+  assert.match(jan[0].warnings.join('\n'), /4行目 .*前の月（2027\/01）の請求書にまとめます/);
+  const feb = plain(ctx.buildInvoices_(rows, '2027/02', workers));
+  assert.deepStrictEqual(feb.map((i) => [i.subject, i.rows]), [['2027年2月分 受付業務', [5, 6]], ['2027年2月分 ミキハウスランド', [8]]]);
+});

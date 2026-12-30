@@ -104,6 +104,32 @@ var INVOICE_MERGE_RULES = [
   { client: '株式会社Switch', titleIncludes: '受付業務', title: '受付業務' }
 ];
 
+/**
+ * INVOICE_MERGE_RULES の行で、同じ取引先・タイトル・場所の日程が月末から翌月初へ1日ずつ続いているとき、
+ * 翌月の行を前の月にまとめる。行の番号 → 入れる月（「2026/01」）。ほかの行は入れない
+ */
+function carriedMonths_(rows) {
+  var groups = {};
+  rows.forEach(function (r, i) {
+    var d = parseYmd_(r.date);
+    if (!d || !invoiceMergeRule_(r.client, r.title)) return;
+    var key = clientKey_(r.client) + '\n' + clientKey_(r.title) + '\n' + clientKey_(r.place);
+    (groups[key] = groups[key] || []).push({ i: i, t: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), ym: ymOf_(r.salesMonth) || ymOf_(d) });
+  });
+  var out = {};
+  Object.keys(groups).forEach(function (k) {
+    var list = groups[k].sort(function (a, b) { return a.t - b.t; });
+    var start = null; // 続いている日程の最初の日
+    list.forEach(function (x, n) {
+      var prev = list[n - 1];
+      var gapDays = prev ? Math.round((x.t - prev.t) / 86400000) : null;
+      if (!prev || gapDays > 1) start = x;   // 同じ日（時間帯違い）や翌日なら続き
+      if (x.ym !== start.ym && new Date(x.t).getDate() <= 7) out[x.i] = start.ym;
+    });
+  });
+  return out;
+}
+
 function invoiceMergeRule_(client, title) {
   var t = clientKey_(title);
   return INVOICE_MERGE_RULES.filter(function (m) {
@@ -210,8 +236,10 @@ function lineAmount_(l) {
 function buildInvoices_(rows, ym, workers, defaultMonths) {
   var byKey = {};
   var order = [];
-  rows.forEach(function (r) {
-    if (ymOf_(r.salesMonth) !== ym) return;
+  var carried = carriedMonths_(rows); // 月末から月初へ続けて行う「まとめる」案件は、前の月に入れる
+  rows.forEach(function (r, i) {
+    var rowYm = carried[i] || ymOf_(r.salesMonth);
+    if (rowYm !== ym) return;
     if (str_(r.invoice) && r.invoice !== INVOICE_OPTIONS[0]) return; // 発行済・入金済
     if (str_(r.freeeInvoice)) return;
     var client = str_(r.client) || '（取引先名なし）';
@@ -225,6 +253,7 @@ function buildInvoices_(rows, ym, workers, defaultMonths) {
     var inv = byKey[key];
     var res = invoiceRowLines_(r, workers && r.slotId ? workers[r.slotId] : undefined, client, { withPlace: !!merge });
     var where = (r._row ? r._row + '行目 ' : '') + invoiceDay_(r) + ' ' + str_(r.title);
+    if (carried[i]) inv.warnings.push(where + '：月末から続けて行う日程のため、前の月（' + ym + '）の請求書にまとめます');
     if (res.problem) inv.problems.push(where + '：' + res.problem);
     if (!str_(r.client)) inv.problems.push(where + '：取引先名が入っていません');
     inv.rows.push(r._row);
