@@ -76,10 +76,10 @@ function workerHours_(row, workers) {
   return res;
 }
 
-/** 「10/8(木)」 */
+/** 請求書の品名の日付「10/8」（曜日は入れない） */
 function invoiceDay_(row) {
   var d = parseYmd_(row.date);
-  return d ? (d.getMonth() + 1) + '/' + d.getDate() + '(' + WEEKDAYS_JA[d.getDay()] + ')' : str_(row.date);
+  return d ? (d.getMonth() + 1) + '/' + d.getDate() : str_(row.date); // 曜日は入れない（例：10/8）
 }
 
 function round3_(n) {

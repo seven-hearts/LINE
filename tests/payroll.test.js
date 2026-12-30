@@ -372,12 +372,12 @@ test('freee の請求書：数量＝人数・単価＝出勤者リストの請�
   ];
   const res = plain(c.invoiceRowLines_(row, workers));
   assert.deepStrictEqual(res.lines.map((l) => [l.description, l.quantity, l.unit_price, l.tax_rate]), [
-    ['10/8(木) 展示会（ST） 09:00〜18:00（9時間×1600円）×2名', 2, 14400, 10],
-    ['10/8(木) 展示会（ST）', 1, 12000, 10],
-    ['10/8(木) 展示会（ST）（キャンセル）', 1, 5000, 10],
-    ['10/8(木) 交通費×3名', 3, 660, 0],
-    ['10/8(木) 食費', 1, 500, 10],
-    ['10/8(木) 手当', 1, 1000, 10]
+    ['10/8 展示会（ST） 09:00〜18:00（9時間×1600円）×2名', 2, 14400, 10],
+    ['10/8 展示会（ST）', 1, 12000, 10],
+    ['10/8 展示会（ST）（キャンセル）', 1, 5000, 10],
+    ['10/8 交通費×3名', 3, 660, 0],
+    ['10/8 食費', 1, 500, 10],
+    ['10/8 手当', 1, 1000, 10]
   ]);
   assert.match(res.warnings.join('\n'), /請求額（手入力）の2名/);
   // 消費税は10%の明細だけ（交通費0%）
@@ -388,7 +388,7 @@ test('freee の請求書：数量＝人数・単価＝出勤者リストの請�
   assert.strictEqual(plain(c.invoiceRequest_(c.buildInvoices_([Object.assign({ salesMonth: '2026/10', slotId: 'S', invoice: '未', _row: 2 }, row)], '2026/10', { S: workers })[0], 1, 2)).lines[3].tax_rate, 0);
   // パワープロジェクト：交通費は10%込み（税抜の単価・10%）
   const pp = plain(c.invoiceRowLines_(Object.assign({}, row, { client: '株式会社パワープロジェクト' }), [w({ billTransport: 1100 })]));
-  assert.deepStrictEqual(pp.lines[1], { description: '10/8(木) 交通費（税込1100円）', sales_date: '2026-10-08', quantity: 1, unit: '名', unit_price: 1000, tax_rate: 10 });
+  assert.deepStrictEqual(pp.lines[1], { description: '10/8 交通費（税込1100円）', sales_date: '2026-10-08', quantity: 1, unit: '名', unit_price: 1000, tax_rate: 10 });
   // 請求額（自動）が空の人がいれば作らない／出勤者リストに誰もいなければ請求しない
   assert.match(plain(c.invoiceRowLines_(row, [w({ name: '山田', billAuto: '' })])).problem, /請求額（自動）」が空の人がいます：山田/);
   assert.deepStrictEqual(plain(c.invoiceRowLines_(row, undefined)).lines, []);

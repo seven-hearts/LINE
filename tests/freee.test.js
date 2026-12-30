@@ -28,8 +28,8 @@ test('時給：数量＝人数、単価＝1人の請求額。交通費は別の�
   const [inv] = plain(ctx.buildInvoices_(rows, '2026/10', byRow(rows)));
   assert.deepStrictEqual(inv.problems, []);
   assert.deepStrictEqual(inv.lines.map((l) => [l.description, l.quantity, l.unit, l.unit_price, l.tax_rate]), [
-    ['10/8(木) 展示会運営（ST） 08:30〜17:30（9時間×1600円）×3名', 3, '名', 14400, 10],
-    ['10/8(木) 交通費×3名', 3, '名', 660, 0]
+    ['10/8 展示会運営（ST） 08:30〜17:30（9時間×1600円）×3名', 3, '名', 14400, 10],
+    ['10/8 交通費×3名', 3, '名', 660, 0]
   ]);
   assert.strictEqual(inv.subtotal, 14400 * 3 + 660 * 3);
   assert.strictEqual(inv.tax, Math.floor(14400 * 3 / 10));
@@ -39,8 +39,8 @@ test('時給：数量＝人数、単価＝1人の請求額。交通費は別の�
 test('日給・食費・ポジション', () => {
   const lines = plain(ctx.invoiceRowLines_(row({ unit: '日給', role: 'D' }), [wk({ billAuto: 12000, billHours: '', billTransport: 0, billMeal: 1000 }), wk({ billAuto: 12000, billHours: '', billTransport: 0, billMeal: 1000 })])).lines;
   assert.deepStrictEqual(lines.map((l) => [l.description, l.quantity, l.unit_price, l.tax_rate]), [
-    ['10/8(木) 展示会運営（D）×2名', 2, 12000, 10],
-    ['10/8(木) 食費×2名', 2, 1000, 10]
+    ['10/8 展示会運営（D）×2名', 2, 12000, 10],
+    ['10/8 食費×2名', 2, 1000, 10]
   ]);
 });
 
@@ -48,7 +48,7 @@ test('足りない情報は推測せず、作成できないようにする', ()
   const rows = [rowS()];
   const [inv] = plain(ctx.buildInvoices_(rows, '2026/10', { S2: [wk({ billAuto: '' })] }));
   assert.strictEqual(inv.lines.length, 0);
-  assert.match(inv.problems[0], /2行目 10\/8\(木\) 展示会運営：出勤者リストの「請求額（自動）」が空の人がいます：山田/);
+  assert.match(inv.problems[0], /2行目 10\/8 展示会運営：出勤者リストの「請求額（自動）」が空の人がいます：山田/);
   const [noClient] = plain(ctx.buildInvoices_([rowS({ client: '' })], '2026/10', byRow([rowS()])));
   assert.strictEqual(noClient.client, '（取引先名なし）');
   assert.match(noClient.problems[0], /取引先名が入っていません/);
@@ -104,10 +104,10 @@ test('出勤者リストの人ごとの時間・金額でまとめる', () => {
     wk({ name: '鈴木', actualStart: '', actualEnd: '' })
   ]));
   assert.deepStrictEqual(res.lines.map((l) => [l.description, l.quantity, l.unit_price]), [
-    ['10/8(木) 展示会運営（ST） 08:30〜17:30（9時間×1600円）', 1, 14400],
-    ['10/8(木) 展示会運営（ST） 08:30〜18:00（9.5時間×1600円）', 1, 15200],
-    ['10/8(木) 展示会運営（ST） 09:00〜17:00（8時間×1600円）', 1, 12800],
-    ['10/8(木) 交通費×3名', 3, 660]
+    ['10/8 展示会運営（ST） 08:30〜17:30（9時間×1600円）', 1, 14400],
+    ['10/8 展示会運営（ST） 08:30〜18:00（9.5時間×1600円）', 1, 15200],
+    ['10/8 展示会運営（ST） 09:00〜17:00（8時間×1600円）', 1, 12800],
+    ['10/8 交通費×3名', 3, 660]
   ]);
   assert.deepStrictEqual(res.warnings, ['勤務開始・終了時間が未入力のため予定の時間で請求：鈴木']);
   // 案件一覧の募集人数と違えば知らせる・全員欠勤なら請求しない
@@ -125,7 +125,7 @@ test('freee に送る形（税抜・外税・御中）と、取引先の照合',
   assert.strictEqual(body.partner_title, '御中');
   assert.strictEqual(body.payment_date, '2026-12-31');
   assert.deepStrictEqual(body.lines[0], {
-    type: 'item', description: '10/8(木) 展示会運営（ST） 08:30〜17:30（9時間×1600円）×3名',
+    type: 'item', description: '10/8 展示会運営（ST） 08:30〜17:30（9時間×1600円）×3名',
     quantity: 3, unit: '名', unit_price: '14400', tax_rate: 10
   });
   assert.strictEqual(body.lines[1].tax_rate, 0); // 交通費
@@ -196,7 +196,7 @@ test('請求時間：請求開始〜請求終了（休憩は引かない）。�
   assert.strictEqual(plain(ctx.billSpan_({ billStart: '9:00', billEnd: '12:00' }, row({ notes: '5時間保証' }))).hours, 5);  // 保証時間
   // 請求書の品名も同じ請求時間
   const [inv] = plain(ctx.buildInvoices_([r], '2026/10', { 'A-1': [wk({ billStart: '9:00', billEnd: '18:00', actualBreak: '1:00' })] }));
-  assert.strictEqual(inv.lines[0].description, '10/8(木) 展示会運営（ST） 09:00〜18:00（9時間×1600円）');
+  assert.strictEqual(inv.lines[0].description, '10/8 展示会運営（ST） 09:00〜18:00（9時間×1600円）');
 });
 
 test('請求ステータス：freee の送付・入金の状況から', () => {
@@ -216,9 +216,9 @@ test('請求書の交通費の品名：交通費(始点～終点)往復。空欄
   assert.strictEqual(ctx.transportLabel_({ transportFrom: '', transportTo: '' }), '交通費');
   assert.strictEqual(ctx.transportLabel_({}), '交通費');
   const lines = plain(ctx.invoiceRowLines_(row({ transportFrom: '梅田', transportTo: '尼崎センタープール前' }), [wk(), wk()])).lines;
-  assert.strictEqual(lines[1].description, '10/8(木) 交通費(梅田～尼崎センタープール前)往復×2名');
+  assert.strictEqual(lines[1].description, '10/8 交通費(梅田～尼崎センタープール前)往復×2名');
   const pp = plain(ctx.invoiceRowLines_(row({ client: '株式会社パワープロジェクト', transportFrom: '梅田', transportTo: '尼崎センタープール前' }), [wk({ billTransport: 1100 })])).lines;
-  assert.strictEqual(pp[1].description, '10/8(木) 交通費(梅田～尼崎センタープール前)往復（税込1100円）');
+  assert.strictEqual(pp[1].description, '10/8 交通費(梅田～尼崎センタープール前)往復（税込1100円）');
 });
 
 test('株式会社Ｓｗｉｔｃｈの受付業務は、月ごとに1枚（品名にタイトルと場所）', () => {
@@ -238,11 +238,11 @@ test('株式会社Ｓｗｉｔｃｈの受付業務は、月ごとに1枚（品�
     ['株式会社テスト', '2026年11月分 受付業務', [5]]
   ]);
   assert.deepStrictEqual(invs[0].lines.map((l) => l.description), [
-    '11/3(火) 受付業務（ST） ABCハウジング中百舌鳥住宅公園 08:30〜17:30（9時間×1600円）',
-    '11/23(月) ABCハウジング受付業務（ST） ABCハウジングウェルビーみのお 08:30〜17:30（9時間×1600円）'
+    '11/3 受付業務（ST） ABCハウジング中百舌鳥住宅公園 08:30〜17:30（9時間×1600円）',
+    '11/23 ABCハウジング受付業務（ST） ABCハウジングウェルビーみのお 08:30〜17:30（9時間×1600円）'
   ]);
-  assert.strictEqual(invs[1].lines[0].description, '11/1(日) ミキハウスランド（ST） 08:30〜17:30（9時間×1600円）'); // ほかは場所なし
-  assert.strictEqual(invs[2].lines[0].description, '11/5(木) 受付業務（ST） 08:30〜17:30（9時間×1600円）');
+  assert.strictEqual(invs[1].lines[0].description, '11/1 ミキハウスランド（ST） 08:30〜17:30（9時間×1600円）'); // ほかは場所なし
+  assert.strictEqual(invs[2].lines[0].description, '11/5 受付業務（ST） 08:30〜17:30（9時間×1600円）');
 });
 
 test('Ｓｗｉｔｃｈの受付業務：月末から月初へ続く日程は前の月にまとめる', () => {
