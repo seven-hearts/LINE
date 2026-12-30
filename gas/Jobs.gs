@@ -1812,6 +1812,18 @@ function regKana_(rec) {
 }
 
 /** 確定したときに「出勤者リスト」に入れる行（slot は「案件一覧」の行。なければ「案件応募」の値だけで作る） */
+/** 「出勤者リスト」の確定の人の名前を、枠IDごとに確定した順（出勤者リストに追加した日時、同じなら行の順）に */
+function confirmedNamesBySlot_(attends) {
+  var by = {};
+  attends.filter(function (a) { return a.status === APPLY_STATUS.CONFIRMED && a.slotId && str_(a.name); })
+    .sort(function (a, b) {
+      var x = str_(a.confirmedAt), y = str_(b.confirmedAt);
+      return x < y ? -1 : x > y ? 1 : (a._row || 0) - (b._row || 0);
+    })
+    .forEach(function (a) { (by[a.slotId] = by[a.slotId] || []).push(str_(a.name)); });
+  return by;
+}
+
 function attendRecord_(app, slot, now) {
   slot = slot || {};
   var terms = staffPayTerms_(slot.staffPay) || {};

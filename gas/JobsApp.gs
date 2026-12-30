@@ -135,6 +135,64 @@ function recountSlots_() {
   var jobs = readAll_(JOB_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; });
   var apps = readAll_(APPLY_SHEET).map(function (x) { return x.rec; });
   slotCountChanges_(jobs, apps).forEach(function (c) { updateCells_(JOB_SHEET, c.row, c.fields); });
+  try {
+    syncConfirmedNames_();
+  } catch (err) {
+    console.error('confirmed names failed', err && err.stack || err);
+  }
+}
+
+/**
+ * 「案件一覧」のいちばん右の「確定スタッフ1」「確定スタッフ2」…の列に、「出勤者リスト」で確定の人の名前を確定した順に入れる。
+ * 足りなければ列を右に足す（減っても列は残し、空にする）。変わったときだけ書く
+ */
+function syncConfirmedNames_() {
+  var ss = spreadsheet_();
+  var sh = ss.getSheetByName(JOB_SHEET), att = ss.getSheetByName(ATTEND_SHEET);
+  if (!sh || !att || sh.getLastRow() < 2) return;
+  var names = confirmedNamesBySlot_(readAll_(ATTEND_SHEET).map(function (x) { x.rec._row = x.row; return x.rec; }));
+  var header = headerMap_(sh);
+  if (header['枠ID'] === undefined) return;
+  var cols = confirmedNameColumns_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
+  var need = 0;
+  Object.keys(names).forEach(function (k) { need = Math.max(need, names[k].length); });
+  // 列が足りなければ、いちばん右に足す
+  var first = cols.length ? cols[0] : sh.getLastColumn() + 1;
+  if (cols.length && cols[cols.length - 1] !== first + cols.length - 1) return; // 途中に別の列がある（手で動かした）ときは何もしない
+  if (need > cols.length) {
+    var add = need - cols.length;
+    if (sh.getMaxColumns() < first + need - 1) sh.insertColumnsAfter(sh.getMaxColumns(), first + need - 1 - sh.getMaxColumns());
+    var labels = [];
+    for (var i = cols.length; i < need; i++) labels.push(CONFIRMED_NAME_LABEL + (i + 1));
+    sh.getRange(1, first + cols.length, 1, add).setValues([labels]);
+    cols = cols.concat(labels.map(function (l, j) { return first + cols.length + j; }));
+  }
+  if (!cols.length) return;
+  var n = sh.getLastRow() - 1;
+  var slotIds = sh.getRange(2, header['枠ID'] + 1, n, 1).getValues();
+  var range = sh.getRange(2, first, n, cols.length);
+  var cur = range.getValues();
+  var changed = false;
+  var out = slotIds.map(function (v, r) {
+    var list = names[str_(v[0])] || [];
+    var row = cols.map(function (c, i) { return list[i] || ''; });
+    if (row.some(function (x, i) { return str_(cur[r][i]) !== x; })) changed = true;
+    return row;
+  });
+  if (changed) range.setValues(out);
+}
+
+var CONFIRMED_NAME_LABEL = '確定スタッフ';
+
+/** 見出しの行 → 「確定スタッフ1」「確定スタッフ2」…の列番号（1から。番号の順） */
+function confirmedNameColumns_(headerRow) {
+  var found = [];
+  headerRow.forEach(function (h, i) {
+    var m = new RegExp('^' + CONFIRMED_NAME_LABEL + '(\\d+)$').exec(str_(h));
+    if (m) found.push({ n: +m[1], col: i + 1 });
+  });
+  found.sort(function (a, b) { return a.n - b.n; });
+  return found.map(function (x) { return x.col; });
 }
 
 /** 見出し oldLabel の列を、newLabel とその右隣の nextLabel の2列に分ける（split が値を2つに分ける） */
@@ -859,6 +917,7 @@ function onApplyEdit_(e) {
   // 確定にした人を「出勤者リスト」に足す・確定でなくなった人を「取消」にする
   try {
     syncAttendance_();
+    syncConfirmedNames_(); // 「案件一覧」の確定スタッフの名前
   } catch (err) {
     console.error('syncAttendance failed', err && err.stack || err);
     logError_('出勤者リストの更新', '', err);

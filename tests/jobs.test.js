@@ -1607,3 +1607,19 @@ test('当社からのキャンセル：連絡の文面・応募人数に数え�
   const counts = JSON.parse(JSON.stringify(c.slotCounts_([{ slotId: 'S', status: '確定' }, { slotId: 'S', status: 'キャンセル' }, { slotId: 'S', status: '応募' }])));
   assert.deepStrictEqual(counts, { S: { applied: 2, confirmed: 1 } });
 });
+
+test('案件一覧の確定スタッフ：確定した順に名前、列の番号', () => {
+  const c = vm.createContext({});
+  for (const f of ['Options.gs', 'Validation.gs', 'Line.gs', 'Sheet.gs', 'Interview.gs', 'Jobs.gs', 'JobsApp.gs']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', f), 'utf8'), c, { filename: f });
+  }
+  const by = JSON.parse(JSON.stringify(c.confirmedNamesBySlot_([
+    { slotId: 'S1', name: '佐藤', status: '確定', confirmedAt: '2026/12/02 10:00:00', _row: 5 },
+    { slotId: 'S1', name: '山田', status: '確定', confirmedAt: '2026/12/01 09:00:00', _row: 9 },
+    { slotId: 'S1', name: '鈴木', status: '取消', confirmedAt: '2026/11/30 09:00:00', _row: 3 },
+    { slotId: 'S1', name: '田中', status: '確定', confirmedAt: '2026/12/02 10:00:00', _row: 7 },
+    { slotId: 'S2', name: 'ＦＩＦＴＹ株式会社', status: '確定', confirmedAt: '2026/12/03 10:00:00', _row: 8 }
+  ])));
+  assert.deepStrictEqual(by, { S1: ['山田', '佐藤', '田中'], S2: ['ＦＩＦＴＹ株式会社'] });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(c.confirmedNameColumns_(['募集状況', '備考', '確定スタッフ2', '確定スタッフ1', '確定スタッフ10']))), [4, 3, 5]);
+});
