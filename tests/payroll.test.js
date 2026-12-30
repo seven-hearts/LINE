@@ -218,7 +218,7 @@ test('出勤者リスト：給与を書き、割増のある行の勤務時間�
   assert.deepStrictEqual(written['時間外（時間）'], [0, 5, 5]);
   assert.deepStrictEqual(written['深夜（時間）'], [0, 1, 1]);
   assert.deepStrictEqual(written['基本給'], [9600, 15600, 15600]);
-  assert.deepStrictEqual(bg['勤務開始時間'], [null, '#fff59d', '#fff59d']);
+  assert.deepStrictEqual(bg['勤務開始時間'], [null, null, null]);              // 割増の黄色は実働時間だけ（予定の時間がないので違いの色もなし）
   assert.deepStrictEqual(bg['実働時間'], [null, '#fff59d', '#fff59d']);
   // 計算し直した給与額が振り込んだ額と違うので、管理メモに差額を書く（4行目＝3行目のデータ）
   assert.strictEqual(cells['4:管理メモ'], '[12/21 12:00] 計算し直した給与額は¥17,400（振込済み¥9,600・差額＋¥7,800）');

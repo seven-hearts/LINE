@@ -884,7 +884,7 @@ function updateWorkPay_(sh, header, range, e) {
   writePayRows_(sh, header, firstRow, sh.getRange(firstRow, 1, lastRow - firstRow + 1, sh.getLastColumn()).getValues(), false, null, olds ? [olds] : null);
 }
 
-/** 黄色：時間外（8時間超）・深夜（22時〜5時）の割増がある行の、勤務時間のセル */
+/** 黄色：時間外（8時間超）・深夜（22時〜5時）の割増がある行の、実働時間のセル（勤務開始・終了時間のセルは、予定と違うときだけ色を付ける） */
 var PREMIUM_COLOR = '#fff59d';
 var PREMIUM_CELL_LABELS = ['勤務開始時間', '勤務終了時間', '実働時間'];
 /** 黄色（濃いめ）：勤務開始時間・勤務終了時間が、開始予定時間・終了予定時間と違うセル */
@@ -965,7 +965,8 @@ function writePayRows_(sh, header, firstRow, values, timesShown, slots, olds) {
     if (header[l] === undefined) return;
     var range = sh.getRange(firstRow, header[l] + 1, values.length, 1);
     // 予定と違う勤務開始・終了時間は濃い黄色、割増のある行は黄色
-    range.setBackgrounds(colors.map(function (c, k) { return [(diffColors[l] && diffColors[l][k]) || c || null]; }));
+    // 勤務開始・終了時間：予定と違えば濃い黄色。実働時間：割増（8時間超・深夜）があれば黄色
+    range.setBackgrounds(colors.map(function (c, k) { return [diffColors[l] ? (diffColors[l][k] || null) : (c || null)]; }));
   });
 }
 
